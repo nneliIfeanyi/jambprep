@@ -4,5 +4,5 @@ window.GOODSCORES_CONFIG = Object.freeze({
   examTargetYear: 2027,
   apiBaseUrl: localHosts.has(window.location.hostname)
     ? `${window.location.origin}/goodscores-prep-api/public`
-    : "https://api.leadstar.com.ng/prep"
+    : "https://leadstar.com.ng/utme/public"
 });
