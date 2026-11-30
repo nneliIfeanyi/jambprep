@@ -1,0 +1,303 @@
+import { ApiError, apiGet, apiRequest } from "../api.js";
+import { escapeHtml, icon, showToast } from "../dom.js";
+import { isValidNewPassword } from "./auth.js";
+import { startPaystackCheckout } from "./payment.js";
+
+const SUPPORT_EMAIL = "support@goodscores.com.ng";
+const WHATSAPP_URL = "https://wa.me/2347041184519";
+
+export async function mountAccount(root, navigate, initialTab = null) {
+  root.innerHTML = `
+    <section class="container pt-0 pb-4 pb-lg-5">
+      <div id="account-loading" role="status">Loading your account…</div>
+      <div id="account-content" hidden></div>
+    </section>
+  `;
+  const loading = root.querySelector("#account-loading");
+  const content = root.querySelector("#account-content");
+  const reportError = (error) => {
+    if (error instanceof ApiError && error.status === 401) {
+      navigate("/login");
+      return;
+    }
+    showToast(error instanceof Error ? error.message : "The request could not be completed.");
+  };
+
+  try {
+    const profile = await apiGet("/api/auth/me");
+    if (!profile.user || !Array.isArray(profile.subjects)) {
+      throw new Error("Could not load your account details.");
+    }
+    if (!profile.onboardingComplete) {
+      navigate("/onboarding");
+      return;
+    }
+    const expiry = profile.user.accessExpiresAt
+      ? new Date(`${profile.user.accessExpiresAt.replace(" ", "T")}Z`) : null;
+    const active = expiry && !Number.isNaN(expiry.getTime()) && expiry > new Date();
+    const basePrice = Number(profile.user.activationBasePriceNaira);
+    const purchasePrice = Number(profile.user.activationPriceNaira);
+    const priceLabel = profile.user.hasReferralPromo
+      ? `<del class="text-secondary">₦${basePrice.toLocaleString()}</del> <strong>₦${purchasePrice.toLocaleString()}</strong>`
+      : `₦${purchasePrice.toLocaleString()}`;
+    const purchaseLabel = active ? "Renew 1-year access" : "Buy 1-year access";
+    const priceNote = profile.user.hasReferralPromo
+      ? "Your registration referral unlocks the promo price."
+      : `Promo price ₦${Number(profile.user.activationReferralPriceNaira).toLocaleString()} is available only when registering with a valid referral code.`;
+
+    content.innerHTML = `
+      <h1 class="visually-hidden">Account</h1>
+      <div class="account-tabs mb-3" role="tablist" aria-label="Account sections">
+        <button class="account-tab" type="button" role="tab" id="account-tab-profile" aria-controls="account-panel-profile" aria-selected="true">Profile</button>
+        <button class="account-tab" type="button" role="tab" id="account-tab-subscription" aria-controls="account-panel-subscription" aria-selected="false" tabindex="-1">Subscription</button>
+        <button class="account-tab" type="button" role="tab" id="account-tab-support" aria-controls="account-panel-support" aria-selected="false" tabindex="-1">Support</button>
+      </div>
+      <div id="account-panel-profile" role="tabpanel" aria-labelledby="account-tab-profile" tabindex="0">
+          <section class="card border-0 shadow-sm mb-3" aria-labelledby="profile-title">
+            <div class="card-body p-4">
+              <h2 class="h5 fw-bold" id="profile-title">Profile</h2>
+              <form id="profile-form">
+                <label class="form-label" for="account-name">Full name</label>
+                <input class="form-control" id="account-name" name="name" type="text" maxlength="120" autocomplete="name" value="${escapeHtml(profile.user.name)}" required>
+                <p class="small text-secondary mt-3 mb-1">Email address</p>
+                <p class="fw-semibold text-break">${escapeHtml(profile.user.email)}</p>
+                <p class="small text-secondary mb-2">Selected subjects</p>
+                <div class="d-flex flex-wrap gap-2">${profile.subjects.map((subject) =>
+                  `<span class="badge rounded-pill text-bg-light border">${escapeHtml(subject.name)}</span>`).join("")}</div>
+                <button class="btn btn-outline-success mt-3" type="submit">Save name</button>
+              </form>
+            </div>
+          </section>
+          <section class="card border-0 shadow-sm mb-3" aria-labelledby="security-title">
+            <div class="card-body p-4">
+              <h2 class="h5 fw-bold" id="security-title">Change password</h2>
+              <p class="small text-secondary">You will remain signed in here; other sessions will need to sign in again when online.</p>
+              <form id="password-form">
+                <div class="mb-3"><label class="form-label" for="current-password">Current password</label>
+                  <input class="form-control" id="current-password" name="currentPassword" type="password" maxlength="1024" autocomplete="current-password" required></div>
+                <div class="mb-3"><label class="form-label" for="new-password">New password</label>
+                  <input class="form-control" id="new-password" name="newPassword" type="password" minlength="6" maxlength="1024" autocomplete="new-password" aria-describedby="account-password-help" required>
+                  <div class="form-text" id="account-password-help">At least 6 characters, including a number and a special character.</div></div>
+                <div class="mb-3"><label class="form-label" for="confirm-password">Confirm new password</label>
+                  <input class="form-control" id="confirm-password" type="password" minlength="6" maxlength="1024" autocomplete="new-password" required></div>
+                <button class="btn btn-outline-success" type="submit">Update password</button>
+              </form>
+            </div>
+          </section>
+      </div>
+      <div id="account-panel-subscription" role="tabpanel" aria-labelledby="account-tab-subscription" tabindex="0" hidden>
+          <section class="card border-0 shadow-sm mb-3" aria-labelledby="subscription-title">
+            <div class="card-body p-4">
+              <h2 class="h5 fw-bold" id="subscription-title">Subscription</h2>
+              ${active
+                ? `<p class="text-success fw-semibold">${icon("badge-check")} Active until ${escapeHtml(expiry.toLocaleDateString())}</p>`
+                : `<p class="text-secondary">${icon("circle-alert")} No active full-mock subscription.</p>`}
+              <p class="text-secondary">One year of full-mock access covers up to two registered browser devices. Renewing early adds one year to your current expiry.</p>
+              <button class="btn btn-primary" id="purchase-access" type="button">${icon("credit-card")} ${purchaseLabel} · ${priceLabel}</button>
+              <p class="small text-secondary mt-2 mb-0">${priceNote}</p>
+            </div>
+          </section>
+          <section class="card border-0 shadow-sm mb-3" aria-labelledby="devices-title">
+            <div class="card-body p-4">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 fw-bold mb-0" id="devices-title">Registered devices</h2>
+                <button class="btn btn-outline-secondary btn-sm" id="refresh-devices" type="button">${icon("refresh-cw")} Refresh</button>
+              </div>
+              <p class="small text-secondary">A browser profile is registered when you use paid mock features. Contact support to replace a device.</p>
+              <div id="account-devices" role="status">Loading devices…</div>
+            </div>
+          </section>
+      </div>
+      <div id="account-panel-support" role="tabpanel" aria-labelledby="account-tab-support" tabindex="0" hidden>
+          <section class="card border-0 shadow-sm mb-3" aria-labelledby="support-title">
+            <div class="card-body p-4">
+              <h2 class="h5 fw-bold" id="support-title">GoodScores support</h2>
+              <p class="text-secondary">Need help with your account, subscription or a device? Contact our team.</p>
+              <p><strong>Email</strong><br><a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p>
+              <a class="btn btn-success" href="${WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>
+            </div>
+          </section>
+          <section class="card border-0 shadow-sm mb-3" aria-labelledby="feedback-title">
+            <div class="card-body p-4">
+              <h2 class="h5 fw-bold" id="feedback-title">Share app feedback</h2>
+              <p class="text-secondary">Tell us what works well or what would improve your experience.</p>
+              <form id="feedback-form">
+                <label class="form-label" for="feedback-message">Your feedback</label>
+                <textarea class="form-control" id="feedback-message" name="message" rows="5" minlength="10" maxlength="2000" required></textarea>
+                <p class="form-text">Your message, name and account email will be sent to GoodScores support by email. Please avoid sharing passwords or other sensitive information.</p>
+                <button class="btn btn-outline-success" type="submit">Send feedback</button>
+              </form>
+            </div>
+          </section>
+          <section class="card border-0 shadow-sm mb-3" aria-labelledby="about-title">
+            <div class="card-body p-4">
+              <h2 class="h5 fw-bold" id="about-title">About GoodScores Prep</h2>
+              <p class="text-secondary">GoodScores Prep helps students prepare for UTME with practice and mock exams.</p>
+              <p class="small text-secondary mb-0">Independent exam preparation. Not affiliated with JAMB.</p>
+            </div>
+          </section>
+      </div>
+      <button class="btn btn-outline-secondary w-100 mt-3" id="logout" type="button">${icon("log-out")} Sign out</button>
+    `;
+    loading.hidden = true;
+    content.hidden = false;
+
+    const tabs = Array.from(content.querySelectorAll('[role="tab"]'));
+    function selectTab(selected) {
+      for (const tab of tabs) {
+        const activeTab = tab === selected;
+        tab.setAttribute("aria-selected", String(activeTab));
+        tab.tabIndex = activeTab ? 0 : -1;
+        content.querySelector(`#${tab.getAttribute("aria-controls")}`).hidden = !activeTab;
+      }
+    }
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => selectTab(tab));
+      tab.addEventListener("keydown", (event) => {
+        let next;
+        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") next = (index + tabs.length - 1) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        selectTab(tabs[next]);
+        tabs[next].focus();
+      });
+    });
+    if (initialTab === "subscription") {
+      const tab = content.querySelector("#account-tab-subscription");
+      selectTab(tab);
+      tab.focus({ preventScroll: true });
+    }
+
+    const devicesElement = content.querySelector("#account-devices");
+    const refreshDevices = content.querySelector("#refresh-devices");
+    async function loadDevices(refresh = false) {
+      refreshDevices.disabled = true;
+      try {
+        const data = await apiGet("/api/account/devices", { refresh });
+        if (!Array.isArray(data.devices) || data.devices.some((device) =>
+          !Number.isSafeInteger(device.id) || typeof device.label !== "string"
+          || typeof device.registeredAt !== "string" || typeof device.current !== "boolean")) {
+          throw new Error("The server returned an invalid device list.");
+        }
+        devicesElement.innerHTML = data.devices.length
+          ? `<p class="small fw-semibold">${data.devices.length} of 2 slots used</p><ul class="list-group list-group-flush">${data.devices.map((device) => `
+            <li class="list-group-item px-0">
+              <strong>Device #${device.id}${device.current ? " · This browser" : ""}</strong>
+              <span class="small text-secondary d-block text-break">${escapeHtml(device.label)}</span>
+              <span class="small text-secondary">Registered ${escapeHtml(new Date(`${device.registeredAt.replace(" ", "T")}Z`).toLocaleDateString())}</span>
+            </li>`).join("")}</ul>`
+          : '<p class="text-secondary mb-0">No paid devices registered yet.</p>';
+      } catch (error) {
+        devicesElement.textContent = "Could not load devices. Use Refresh to try again.";
+        reportError(error);
+      } finally {
+        refreshDevices.disabled = false;
+      }
+    }
+    refreshDevices.addEventListener("click", () => loadDevices(true));
+
+    content.querySelector("#profile-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const field = form.elements.name;
+      field.setCustomValidity(field.value.trim() ? "" : "Enter your name.");
+      if (!form.reportValidity()) return;
+      const button = form.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        const result = await apiRequest("/api/account/profile", { method: "PATCH", body: { name: field.value.trim() } });
+        field.value = result.name;
+        showToast("Your name was updated.", "success");
+      } catch (error) {
+        reportError(error);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    const passwordForm = content.querySelector("#password-form");
+    const newPassword = passwordForm.querySelector("#new-password");
+    const confirmation = passwordForm.querySelector("#confirm-password");
+    function validatePasswords() {
+      newPassword.setCustomValidity(!newPassword.value || isValidNewPassword(newPassword.value)
+        ? "" : "Use at least 6 characters, including a number and a special character (maximum 1024 bytes).");
+      confirmation.setCustomValidity(!confirmation.value || confirmation.value === newPassword.value
+        ? "" : "The new passwords do not match.");
+    }
+    newPassword.addEventListener("input", validatePasswords);
+    confirmation.addEventListener("input", validatePasswords);
+    passwordForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      validatePasswords();
+      if (!passwordForm.reportValidity()) return;
+      const button = passwordForm.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        await apiRequest("/api/account/password", {
+          method: "POST",
+          body: { currentPassword: passwordForm.elements.currentPassword.value, newPassword: newPassword.value }
+        });
+        passwordForm.reset();
+        validatePasswords();
+        showToast("Password updated. Other sessions must sign in again.", "success");
+      } catch (error) {
+        reportError(error);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    content.querySelector("#feedback-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const field = form.elements.message;
+      field.setCustomValidity(field.value.trim().length >= 10 ? "" : "Enter at least 10 characters of feedback.");
+      if (!form.reportValidity()) return;
+      const button = form.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        await apiRequest("/api/account/feedback", { method: "POST", body: { message: field.value.trim() } });
+        form.reset();
+        field.setCustomValidity("");
+        showToast("Feedback was accepted for delivery. Thank you!", "success");
+      } catch (error) {
+        reportError(error);
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    content.querySelector("#purchase-access").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      button.textContent = "Connecting to Paystack…";
+      try {
+        await startPaystackCheckout("/api/payments/activation/initialize");
+      } catch (error) {
+        reportError(error);
+        button.disabled = false;
+        button.innerHTML = `${icon("credit-card")} ${purchaseLabel} · ${priceLabel}`;
+      }
+    });
+
+    content.querySelector("#logout").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await apiRequest("/api/auth/logout", { method: "POST" });
+        showToast("Signed out successfully.", "success");
+        navigate("/login");
+      } catch (error) {
+        reportError(error);
+        button.disabled = false;
+      }
+    });
+    await loadDevices();
+  } catch (error) {
+    loading.textContent = "Could not load your account. Refresh the page to try again.";
+    reportError(error);
+  }
+}

@@ -1,0 +1,496 @@
+import { apiGet, apiRequest, ApiError, getApiBaseUrl } from "../api.js";
+import { escapeHtml, icon, showToast } from "../dom.js";
+import { getSavedItems, toggleSavedItem } from "../savedItems.js";
+import Choices from "../vendor/choices.js";
+
+function wrapText(ctx, text, width) {
+  const lines = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function drawSlide(canvas, slide, number, total) {
+  canvas.width = 1280;
+  canvas.height = 720;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Your browser cannot render lesson slides.");
+  ctx.fillStyle = "#f6f7f3";
+  ctx.fillRect(0, 0, 1280, 720);
+  ctx.fillStyle = "#153a32";
+  ctx.fillRect(0, 0, 1280, 105);
+  ctx.fillStyle = "#c6f36a";
+  ctx.font = "bold 23px sans-serif";
+  ctx.fillText("GOODSCORES PREP", 64, 64);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "right";
+  ctx.fillText(`${number} / ${total}`, 1216, 64);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#153a32";
+  let titleSize = 42;
+  do {
+    ctx.font = `bold ${titleSize}px sans-serif`;
+    if (wrapText(ctx, slide.title, 1140).length <= 2) break;
+    titleSize -= 2;
+  } while (titleSize > 24);
+  const titleLines = wrapText(ctx, slide.title, 1140);
+  titleLines.forEach((line, index) => ctx.fillText(line, 64, 165 + index * (titleSize + 5)));
+  const hasDiagram = slide.diagram.steps.length > 1;
+  const pointWidth = hasDiagram ? 640 : 1100;
+  let fontSize = 31;
+  let points;
+  do {
+    ctx.font = `${fontSize}px sans-serif`;
+    points = slide.points.map((point) => wrapText(ctx, point, pointWidth - 35));
+    if (points.reduce((sum, lines) => sum + lines.length * (fontSize + 8) + 22, 0) <= 400) break;
+    fontSize -= 2;
+  } while (fontSize > 17);
+  let y = 225 + (titleLines.length - 1) * (titleSize + 5);
+  for (const lines of points) {
+    ctx.fillStyle = "#23594b";
+    ctx.fillText("•", 64, y);
+    ctx.fillStyle = "#172a26";
+    for (const line of lines) {
+      ctx.fillText(line, 96, y);
+      y += fontSize + 8;
+    }
+    y += 22;
+  }
+  if (hasDiagram) {
+    const x = 760;
+    ctx.fillStyle = "#e8f1df";
+    ctx.fillRect(x, 215, 450, 425);
+    ctx.fillStyle = "#153a32";
+    ctx.font = "bold 22px sans-serif";
+    const captions = wrapText(ctx, slide.diagram.caption || "How it works", 400);
+    captions.slice(0, 2).forEach((line, index) => ctx.fillText(line, x + 24, 250 + index * 26));
+    const stepHeight = 65;
+    const startY = 295;
+    slide.diagram.steps.forEach((step, index) => {
+      const stepY = startY + index * 77;
+      ctx.fillStyle = "#153a32";
+      ctx.fillRect(x + 24, stepY, 400, stepHeight);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "20px sans-serif";
+      wrapText(ctx, step, 370).slice(0, 2).forEach((line, row) => ctx.fillText(line, x + 38, stepY + 27 + row * 22));
+      if (index < slide.diagram.steps.length - 1) {
+        ctx.fillStyle = "#23594b";
+        ctx.fillRect(x + 220, stepY + stepHeight, 4, 12);
+      }
+    });
+  }
+}
+
+export async function mountPractice(root, navigate) {
+  root.innerHTML = `
+    <section class="container py-4 py-lg-5">
+      <div id="practice-loading" role="status">Loading practice and AI tutor…</div>
+      <div id="practice-content" hidden>
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+          <div><h1 class="h2 fw-bold">Learn with your AI tutor</h1>
+            <p class="text-secondary mb-2">Choose a syllabus topic to create a lesson.</p>
+            <a class="btn btn-outline-success btn-sm" href="#/saved/slides">${icon("book-open")} Saved slides</a></div>
+          <div class="card border-0 shadow-sm d-none d-lg-block"><div class="card-body py-2 px-3"><span class="small text-secondary">AI credits</span><strong class="d-block" id="credit-balance">Loading…</strong></div></div>
+        </div>
+        <div class="row g-3">
+          <div class="col-lg-4">
+            <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
+              <h2 class="h5 fw-bold">Create a lesson</h2>
+              <form id="lesson-form">
+                <label class="form-label" id="subject-label" for="practice-subject">Subject</label><select class="form-select" id="practice-subject" required></select>
+                <label class="form-label" id="topic-label" for="practice-topic">Syllabus topic</label><select class="form-select" id="practice-topic" required></select>
+                <button class="btn btn-primary w-100" type="submit">Generate lesson · 25 credits</button>
+              </form>
+              <div id="lesson-generation-status" class="ai-generation-status mt-3" role="status" hidden>
+                <span class="ai-generation-spinner" aria-hidden="true"></span>
+                <span>Creating your lesson. Please keep this page open.</span>
+              </div>
+              <p class="small text-secondary mt-3 mb-0">AI can make mistakes; check facts against your syllabus and textbooks.</p>
+            </div></section>
+          </div>
+          <div class="col-lg-8">
+            <section class="card border-0 shadow-sm"><div class="card-body p-4">
+              <div id="lesson-empty" class="text-secondary">Your lesson slides will appear here.</div>
+              <div id="lesson-view" hidden>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                  <h2 class="h5 fw-bold mb-0" id="lesson-title"></h2>
+                  <button class="btn btn-outline-success" id="save-slides" type="button">Save slides</button>
+                </div>
+                <canvas id="lesson-slide" class="practice-slide" role="img"></canvas>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                  <button class="btn btn-outline-success" id="slide-prev" type="button">Previous</button>
+                  <span id="slide-position" role="status"></span>
+                  <button class="btn btn-outline-success" id="slide-next" type="button">Next</button>
+                </div>
+                <section class="mt-4" aria-labelledby="slide-notes-title">
+                  <h3 class="h6 fw-bold" id="slide-notes-title">Explanation</h3>
+                  <p id="slide-notes" class="text-secondary"></p>
+                </section>
+                <section class="border-top pt-3 mt-3" aria-labelledby="clarification-title">
+                  <h3 class="h6 fw-bold" id="clarification-title">Explore this slide</h3>
+                  <p class="small text-secondary">Expand the slide or ask a question. Each response costs 10 credits.</p>
+                  <button class="btn btn-outline-success btn-sm" id="expand-slide" type="button" disabled>Explain this slide further · 10 credits</button>
+                  <form id="clarification-form" class="mt-3">
+                    <label class="form-label" for="clarification-question">Ask about this slide</label>
+                    <textarea class="form-control" id="clarification-question" rows="2" maxlength="600" required></textarea>
+                    <button class="btn btn-outline-success btn-sm mt-2" id="ask-clarification" type="submit" disabled>Ask AI · 10 credits</button>
+                  </form>
+                  <p id="clarification-status" class="small text-secondary mt-2 mb-0" role="status"></p>
+                  <button class="btn btn-link btn-sm px-0" id="retry-explanations" type="button" hidden>Retry loading explanations</button>
+                  <div id="clarification-results" aria-live="polite"></div>
+                </section>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                  <button class="btn btn-primary" id="export-pptx" type="button">Download PowerPoint</button>
+                  <button class="btn btn-outline-success" id="generate-voice" type="button">Generate voiceover · 45 credits</button>
+                  <button class="btn btn-outline-secondary" id="save-audio" type="button" hidden>Save audio</button>
+                </div>
+                <div id="voice-generation-status" class="ai-generation-status mt-3" role="status" hidden>
+                  <span class="ai-generation-spinner" aria-hidden="true"></span>
+                  <span>Creating your voiceover. Please keep this page open.</span>
+                </div>
+                <div id="voice-player" class="mt-3" hidden>
+                  <p class="small text-secondary mb-2">This voice is AI-generated.</p>
+                  <audio controls preload="none" class="w-100"></audio>
+                  <a class="btn btn-outline-secondary btn-sm mt-2" download="goodscores-lesson.mp3">Download voiceover</a>
+                </div>
+              </div>
+            </div></section>
+          </div>
+        </div>
+      </div>
+    </section>`;
+
+  const content = root.querySelector("#practice-content");
+  const loading = root.querySelector("#practice-loading");
+  const subject = root.querySelector("#practice-subject");
+  const topic = root.querySelector("#practice-topic");
+  const form = root.querySelector("#lesson-form");
+  const lessonView = root.querySelector("#lesson-view");
+  const canvas = root.querySelector("#lesson-slide");
+  const prev = root.querySelector("#slide-prev");
+  const next = root.querySelector("#slide-next");
+  const voice = root.querySelector("#generate-voice");
+  const lessonStatus = root.querySelector("#lesson-generation-status");
+  const voiceStatus = root.querySelector("#voice-generation-status");
+  const player = root.querySelector("#voice-player");
+  const expand = root.querySelector("#expand-slide");
+  const clarificationForm = root.querySelector("#clarification-form");
+  const clarificationQuestion = root.querySelector("#clarification-question");
+  const ask = root.querySelector("#ask-clarification");
+  const clarificationStatus = root.querySelector("#clarification-status");
+  const clarificationResults = root.querySelector("#clarification-results");
+  const retryExplanations = root.querySelector("#retry-explanations");
+  let catalog;
+  let lesson = null;
+  let index = 0;
+  let pendingLesson = null;
+  let pendingVoice = null;
+  let explanations = [];
+  let explanationsReady = false;
+  let explanationsLoading = false;
+  let explanationBusy = false;
+  let lessonBusy = false;
+  let voiceBusy = false;
+  let subjectChoices;
+  let topicChoices;
+  let mounted = true;
+  let explanationLoadGeneration = 0;
+  const pendingExplanations = new Map();
+
+  const report = (error) => {
+    if (error instanceof ApiError && error.status === 401) navigate("/login");
+    else showToast(error instanceof Error ? error.message : "The request could not be completed.");
+  };
+  async function refreshCredits() {
+    const data = await apiGet("/api/tutor/credits");
+    root.querySelector("#credit-balance").textContent = `${data.balance} credits`;
+  }
+  function showSlide() {
+    drawSlide(canvas, lesson.slides[index], index + 1, lesson.slides.length);
+    canvas.setAttribute("aria-label", `${lesson.slides[index].title}: ${lesson.slides[index].points.join(". ")}${lesson.slides[index].diagram.steps.length ? `. Diagram: ${lesson.slides[index].diagram.steps.join(", then ")}` : ""}`);
+    root.querySelector("#slide-position").textContent = `Slide ${index + 1} of ${lesson.slides.length}`;
+    root.querySelector("#slide-notes").textContent = lesson.slides[index].narration;
+    prev.disabled = explanationBusy || index === 0;
+    next.disabled = explanationBusy || index === lesson.slides.length - 1;
+    clarificationResults.replaceChildren();
+    for (const item of explanations.filter((entry) => Number(entry.slideIndex) === index)) {
+      const section = document.createElement("section");
+      section.className = "border rounded p-3 mt-3";
+      const heading = document.createElement("p");
+      heading.className = "fw-semibold mb-2";
+      heading.textContent = item.mode === "question" ? `Your question: ${item.question}` : "Further explanation";
+      const text = document.createElement("p");
+      text.className = "mb-0 text-break";
+      text.style.whiteSpace = "pre-wrap";
+      text.textContent = item.explanation;
+      section.append(heading, text);
+      clarificationResults.append(section);
+    }
+  }
+  function updateExplanationControls() {
+    if (!mounted) return;
+    expand.disabled = !explanationsReady || explanationBusy || lessonBusy || voiceBusy;
+    ask.disabled = !explanationsReady || explanationBusy || lessonBusy || voiceBusy;
+    clarificationQuestion.disabled = explanationBusy;
+    form.querySelector('button[type="submit"]').disabled = explanationBusy || lessonBusy || !subject.value || !topic.value;
+    for (const choices of [subjectChoices, topicChoices]) {
+      if (!choices) continue;
+      if (explanationBusy || lessonBusy) choices.disable();
+      else choices.enable();
+    }
+    voice.disabled = explanationBusy || voiceBusy;
+    if (lesson) {
+      prev.disabled = explanationBusy || index === 0;
+      next.disabled = explanationBusy || index === lesson.slides.length - 1;
+    }
+  }
+  async function loadExplanations() {
+    const lessonId = lesson.id;
+    const generation = ++explanationLoadGeneration;
+    explanationsReady = false;
+    explanationsLoading = true;
+    retryExplanations.hidden = true;
+    clarificationStatus.textContent = "Loading saved explanations…";
+    updateExplanationControls();
+    try {
+      const data = await apiGet(`/api/tutor/lessons/${lessonId}/explanations`);
+      if (generation !== explanationLoadGeneration) return;
+      if (!Array.isArray(data.explanations)) throw new Error("Could not load saved explanations.");
+      explanations = data.explanations;
+      explanationsReady = true;
+      clarificationStatus.textContent = "";
+      showSlide();
+    } catch (error) {
+      if (generation !== explanationLoadGeneration) return;
+      clarificationStatus.textContent = "Could not load saved explanations.";
+      retryExplanations.hidden = false;
+      report(error);
+    } finally {
+      if (generation === explanationLoadGeneration) {
+        explanationsLoading = false;
+        updateExplanationControls();
+      }
+    }
+  }
+  function showLesson(value) {
+    explanationLoadGeneration++;
+    lesson = value;
+    index = 0;
+    explanations = [];
+    explanationsReady = false;
+    clarificationQuestion.value = "";
+    pendingVoice = null;
+    root.querySelector("#lesson-title").textContent = lesson.title;
+    root.querySelector("#lesson-empty").hidden = true;
+    lessonView.hidden = false;
+    voice.hidden = lesson.hasAudio;
+    player.hidden = !lesson.hasAudio;
+    const audioUrl = `${getApiBaseUrl()}/api/tutor/lessons/${lesson.id}/audio`;
+    player.querySelector("audio").src = lesson.hasAudio ? audioUrl : "";
+    player.querySelector("a").href = `${audioUrl}?download=1`;
+    showSlide();
+    void loadExplanations();
+    try {
+      updateSaveButtons();
+    } catch (error) {
+      report(error);
+    }
+  }
+  function updateSaveButtons() {
+    for (const kind of ["slides", "audio"]) {
+      const button = root.querySelector(`#save-${kind}`);
+      const saved = getSavedItems(kind).some((item) => item.key === String(lesson.id));
+      button.textContent = saved ? `Remove saved ${kind}` : `Save ${kind}`;
+      button.setAttribute("aria-pressed", String(saved));
+      if (kind === "audio") button.hidden = !lesson.hasAudio;
+    }
+  }
+  function populateTopics() {
+    const previousTopic = topic.value;
+    const filtered = catalog.topics.filter((item) => String(item.document_id) === subject.value);
+    const selected = filtered.some((item) => String(item.id) === previousTopic)
+      ? previousTopic : String(filtered[0]?.id ?? "");
+    const options = filtered.length
+      ? filtered.map((item) => ({
+        value: String(item.id), label: `${item.section} · ${item.title}`, selected: String(item.id) === selected
+      }))
+      : [{ value: "", label: "No topics available", selected: true, placeholder: true }];
+    topicChoices.setChoices(options, "value", "label", true, true, true);
+    if (topic.value !== previousTopic) pendingLesson = null;
+    updateExplanationControls();
+  }
+
+  try {
+    [catalog] = await Promise.all([apiGet("/api/tutor/catalog"), refreshCredits()]);
+    subject.innerHTML = catalog.documents.length
+      ? catalog.documents.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)}</option>`).join("")
+      : '<option value="">No subjects available</option>';
+    const choicesOptions = {
+      allowHTML: false,
+      shouldSort: false,
+      searchResultLimit: -1,
+      searchFields: ["label"],
+      itemSelectText: "",
+      noResultsText: "No matches found"
+    };
+    subjectChoices = new Choices(subject, { ...choicesOptions, labelId: "subject-label", searchPlaceholderValue: "Search subjects" });
+    topicChoices = new Choices(topic, { ...choicesOptions, labelId: "topic-label", searchPlaceholderValue: "Search topics or sections" });
+    populateTopics();
+    form.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.target.matches(".choices__input")) event.preventDefault();
+    });
+    subject.addEventListener("change", populateTopics);
+    topic.addEventListener("change", () => { pendingLesson = null; });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = form.querySelector('button[type="submit"]');
+      lessonBusy = true;
+      updateExplanationControls();
+      button.textContent = "Generating lesson…";
+      lessonStatus.hidden = false;
+      try {
+        pendingLesson ??= crypto.randomUUID();
+        const data = await apiRequest("/api/tutor/lessons", { method: "POST", body: { topicId: Number(topic.value), requestId: pendingLesson } });
+        pendingLesson = null;
+        showLesson(data.lesson);
+        await refreshCredits();
+      } catch (error) {
+        report(error);
+      } finally {
+        lessonBusy = false;
+        updateExplanationControls();
+        button.textContent = "Generate lesson · 25 credits";
+        lessonStatus.hidden = true;
+      }
+    });
+    prev.addEventListener("click", () => { index--; showSlide(); });
+    next.addEventListener("click", () => { index++; showSlide(); });
+    retryExplanations.addEventListener("click", () => {
+      if (!explanationsLoading) void loadExplanations();
+    });
+    async function requestExplanation(mode, question) {
+      if (explanationBusy || !explanationsReady) return;
+      const request = { lessonId: lesson.id, slideIndex: index, mode, question };
+      const key = JSON.stringify(request);
+      if (!pendingExplanations.has(key)) pendingExplanations.set(key, crypto.randomUUID());
+      explanationBusy = true;
+      clarificationStatus.textContent = "Creating your explanation…";
+      updateExplanationControls();
+      let completed = false;
+      try {
+        const data = await apiRequest("/api/tutor/explanations", {
+          method: "POST",
+          body: { ...request, requestId: pendingExplanations.get(key) }
+        });
+        if (!data.explanation || typeof data.explanation.explanation !== "string") {
+          throw new Error("The server returned an invalid explanation.");
+        }
+        pendingExplanations.delete(key);
+        if (!explanations.some((item) => Number(item.id) === Number(data.explanation.id))) {
+          explanations.push(data.explanation);
+        }
+        if (mode === "question") clarificationQuestion.value = "";
+        clarificationStatus.textContent = "Explanation ready.";
+        showSlide();
+        completed = true;
+        await refreshCredits();
+      } catch (error) {
+        clarificationStatus.textContent = completed
+          ? "Explanation ready, but the credit balance could not be refreshed."
+          : "Could not complete the request. Retry the same request to check its result.";
+        report(error);
+      } finally {
+        explanationBusy = false;
+        updateExplanationControls();
+      }
+    }
+    expand.addEventListener("click", () => { void requestExplanation("expand", ""); });
+    clarificationForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const question = clarificationQuestion.value.trim();
+      if (!question) {
+        clarificationQuestion.setCustomValidity("Enter a question.");
+        clarificationQuestion.reportValidity();
+        return;
+      }
+      clarificationQuestion.setCustomValidity("");
+      void requestExplanation("question", question);
+    });
+    clarificationQuestion.addEventListener("input", () => clarificationQuestion.setCustomValidity(""));
+    for (const kind of ["slides", "audio"]) {
+      root.querySelector(`#save-${kind}`).addEventListener("click", () => {
+        try {
+          toggleSavedItem(kind, { key: String(lesson.id), title: lesson.title });
+          updateSaveButtons();
+        } catch (error) {
+          report(error);
+        }
+      });
+    }
+    root.querySelector("#export-pptx").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const { default: PptxGenJS } = await import("../vendor/pptx.js");
+        const deck = new PptxGenJS();
+        deck.layout = "LAYOUT_WIDE";
+        deck.title = lesson.title;
+        const exportCanvas = document.createElement("canvas");
+        lesson.slides.forEach((slide, slideIndex) => {
+          drawSlide(exportCanvas, slide, slideIndex + 1, lesson.slides.length);
+          deck.addSlide().addImage({ data: exportCanvas.toDataURL("image/png"), x: 0, y: 0, w: 13.333333, h: 7.5 });
+        });
+        await deck.writeFile({ fileName: "goodscores-lesson.pptx" });
+      } catch (error) {
+        report(error);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    voice.addEventListener("click", async () => {
+      voiceBusy = true;
+      updateExplanationControls();
+      voice.textContent = "Generating voiceover…";
+      voiceStatus.hidden = false;
+      try {
+        pendingVoice ??= crypto.randomUUID();
+        const data = await apiRequest("/api/tutor/voice", { method: "POST", body: { lessonId: lesson.id, requestId: pendingVoice } });
+        showLesson(data.lesson);
+        await refreshCredits();
+      } catch (error) {
+        report(error);
+      } finally {
+        voiceBusy = false;
+        updateExplanationControls();
+        voice.textContent = "Generate voiceover · 45 credits";
+        voiceStatus.hidden = true;
+      }
+    });
+    const lessonId = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("lesson");
+    if (lessonId) {
+      if (!/^[1-9]\d*$/.test(lessonId)) throw new Error("Invalid lesson identifier.");
+      const data = await apiGet(`/api/tutor/lessons/${lessonId}`);
+      showLesson(data.lesson);
+    }
+    loading.hidden = true;
+    content.hidden = false;
+  } catch (error) {
+    loading.textContent = "Could not load practice. Refresh the page to try again.";
+    report(error);
+  }
+  return () => {
+    mounted = false;
+    explanationLoadGeneration++;
+    subjectChoices?.destroy();
+    topicChoices?.destroy();
+  };
+}

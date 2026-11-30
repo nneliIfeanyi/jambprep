@@ -1,0 +1,491 @@
+import { apiGet, getAuthNavigation, getStoredAuthRole, ApiError } from "./api.js";
+import { mountAuth, renderAuth } from "./pages/auth.js";
+import { mountDashboard } from "./pages/dashboard.js";
+import { mountAccount } from "./pages/account.js";
+import { mountAgentDashboard } from "./pages/agent.js";
+import { renderLanding, renderLandingActions } from "./pages/landing.js";
+import { mountOnboarding } from "./pages/onboarding.js";
+import { mountPaymentReturn } from "./pages/payment.js";
+import { mountMockPreparation } from "./pages/mockPreparation.js";
+import { mountDemoPreparation } from "./pages/demoPreparation.js";
+import { mountPractice } from "./pages/practice.js";
+import { mountExamResult, mountExamRunner } from "./pages/examRunner.js";
+import { icon, showToast } from "./dom.js";
+import { getActiveExam, getMockProgress } from "./questionCache.js";
+import { isInstalledPwa } from "./pwa.js";
+import { applySavedTheme, mountStudentMenu } from "./studentMenu.js";
+import { mountCredits, mountSaved } from "./pages/saved.js";
+
+const app = document.querySelector("#app");
+let disposeCurrentPage = null;
+window.GOODSCORES_EXAM_LOCKED = window.GOODSCORES_EXAM_LOCKED === true;
+const studentRoutes = new Set([
+  "/onboarding",
+  "/dashboard",
+  "/account",
+  "/practice",
+  "/saved/slides",
+  "/saved/audio",
+  "/saved/questions",
+  "/credits/activity",
+  "/credits/purchase",
+  "/mock",
+  "/payment/return",
+  "/mock/prepare",
+  "/mock/demo",
+  "/mock/exam",
+  "/mock/results"
+]);
+const offlineStudentRoutes = new Set(["/mock/exam", "/mock/results"]);
+const guestRoutes = new Set(["/login", "/register", "/agent/login", "/agent/register"]);
+applySavedTheme();
+
+function navigate(path) {
+  window.location.hash = `#${path}`;
+}
+
+function appLaunchRoute(targetUrl) {
+  if (typeof targetUrl !== "string") return null;
+  const url = new URL(targetUrl, window.location.href);
+  const root = new URL("../../", import.meta.url);
+  if (url.origin !== root.origin || url.pathname !== root.pathname) return null;
+  switch (url.searchParams.get("appLaunch")) {
+    case "web+goodscores:demo": return "/mock/demo";
+    case "web+goodscores:mock": return "/mock/prepare";
+    default: return null;
+  }
+}
+
+const launchUrl = new URL(window.location.href);
+const initialLaunchRoute = appLaunchRoute(launchUrl.href);
+if (launchUrl.searchParams.has("appLaunch")) {
+  launchUrl.searchParams.delete("appLaunch");
+  if (initialLaunchRoute && !window.GOODSCORES_EXAM_LOCKED) {
+    launchUrl.hash = `#${initialLaunchRoute}`;
+  }
+  window.history.replaceState(null, "", launchUrl.href);
+}
+
+const callbackUrl = new URL(window.location.href);
+const callbackReference = callbackUrl.searchParams.get("reference") || callbackUrl.searchParams.get("trxref");
+if (callbackReference) {
+  callbackUrl.searchParams.delete("reference");
+  callbackUrl.searchParams.delete("trxref");
+  callbackUrl.hash = `#/payment/return?reference=${encodeURIComponent(callbackReference)}`;
+  window.history.replaceState(null, "", callbackUrl.href);
+}
+
+if ("launchQueue" in window) {
+  window.launchQueue.setConsumer((params) => {
+    const route = appLaunchRoute(params.targetURL);
+    if (!route || window.location.hash === `#${route}`) return;
+    if (window.GOODSCORES_EXAM_LOCKED) {
+      showToast("An exam is already active. Finish it before opening another preparation screen.");
+      return;
+    }
+    navigate(route);
+  });
+}
+
+function updateHeaderNavigation() {
+  const navigation = document.querySelector("#header-auth-navigation");
+  if (!navigation) {
+    return;
+  }
+
+  const auth = getAuthNavigation();
+  const menuTrigger = document.querySelector("#student-menu-trigger");
+  if (menuTrigger) menuTrigger.hidden = !(auth.authenticated && auth.role === "student");
+  const landingActions = document.querySelector("#landing-account-actions");
+  if (landingActions) {
+    landingActions.innerHTML = renderLandingActions(auth);
+  }
+  if (!auth.known) {
+    navigation.innerHTML = '<span class="small text-secondary" role="status">Checking account…</span>';
+    return;
+  }
+  if (!auth.authenticated) {
+    const route = window.location.hash.slice(1).split("?")[0];
+    if (route === "/agent/login" || route === "/agent/register") {
+      navigation.innerHTML = `
+        <a class="btn btn-link nav-link" href="#/agent/login">${icon("log-in")} Agent sign in</a>
+        <a class="btn btn-primary btn-sm" href="#/agent/register">${icon("user-plus")} Agent registration</a>
+      `;
+      return;
+    }
+    navigation.innerHTML = `
+      <a class="btn btn-link nav-link" href="#/login">${icon("log-in")} Sign in</a>
+      <a class="btn btn-primary btn-sm" href="#/register">${icon("user-plus")} Create account</a>
+    `;
+    return;
+  }
+
+  if (menuTrigger && auth.role === "student") {
+    navigation.innerHTML = "";
+    return;
+  }
+  navigation.innerHTML = `
+    <a class="btn btn-link nav-link" href="#${auth.homeRoute}">${icon("layout-dashboard")} ${auth.homeLabel}</a>
+  `;
+}
+
+function storedRoleAllowsOfflineExam() {
+  const role = getStoredAuthRole();
+  if (role === "student") {
+    return true;
+  }
+  if (role === "agent") {
+    navigate("/agent");
+    return false;
+  }
+  navigate("/login");
+  return false;
+}
+
+async function enforceRouteAccess(route) {
+  const requiresStudent = studentRoutes.has(route);
+  const requiresAgent = route === "/agent";
+  const requiresGuest = guestRoutes.has(route);
+  if (!requiresStudent && !requiresAgent && !requiresGuest) {
+    return true;
+  }
+
+  let profile;
+  try {
+    profile = await apiGet("/api/auth/me");
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      if (requiresGuest) {
+        return true;
+      }
+      if (offlineStudentRoutes.has(route) && storedRoleAllowsOfflineExam()) {
+        return true;
+      }
+      if (requiresAgent) {
+        navigate("/agent/login");
+      } else if (requiresStudent) {
+        const reference = route === "/payment/return"
+          ? new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("reference") : null;
+        navigate(reference ? `/login?paymentReference=${encodeURIComponent(reference)}` : "/login");
+      }
+      return false;
+    }
+
+    if (offlineStudentRoutes.has(route) && storedRoleAllowsOfflineExam()) {
+      return true;
+    }
+    if (requiresGuest && !getStoredAuthRole()) {
+      return true;
+    }
+    showToast(error instanceof Error ? error.message : "Could not verify account access.");
+    return false;
+  }
+
+  const user = profile?.user;
+  const role = user?.role ?? (user?.salesAgent ? "agent" : user ? "student" : null);
+  if (!role) {
+    if (requiresGuest) {
+      return true;
+    }
+    navigate(requiresAgent ? "/agent/login" : "/login");
+    return false;
+  }
+
+  if (requiresGuest) {
+    navigate(role === "agent" ? "/agent" : "/dashboard");
+    return false;
+  }
+  if (requiresAgent && role !== "agent") {
+    navigate("/dashboard");
+    return false;
+  }
+  if (requiresStudent && role !== "student") {
+    navigate("/agent");
+    return false;
+  }
+  return true;
+}
+
+function refreshHeaderAuthentication() {
+  if (getAuthNavigation().known) {
+    return;
+  }
+  apiGet("/api/auth/me").catch((error) => {
+    if (!(error instanceof ApiError && error.status === 401)) {
+      console.error("Could not check the signed-in navigation state.", error);
+    }
+  });
+}
+
+function renderShell(route) {
+  const pageLabels = {
+    "/": "Home",
+    "/login": "Sign in",
+    "/register": "Create account",
+    "/agent/login": "Agent sign in",
+    "/agent/register": "Agent registration",
+    "/agent": "Agent dashboard",
+    "/onboarding": "Choose subjects",
+    "/dashboard": "Home",
+    "/account": "Account",
+    "/practice": "Practise",
+    "/saved/slides": "Saved slides",
+    "/saved/audio": "Saved audio",
+    "/saved/questions": "Bookmarked questions",
+    "/credits/activity": "AI credit activity",
+    "/credits/purchase": "Buy AI credits",
+    "/mock": "Mock",
+    "/mock/prepare": "Prepare mock",
+    "/mock/demo": "Mock demo",
+    "/mock/exam": "Exam",
+    "/mock/results": "Results",
+    "/payment/return": "Payment"
+  };
+  const pageLabel = pageLabels[route] || "Home";
+  const studentShell = ["/dashboard", "/account", "/practice", "/mock", "/mock/prepare", "/mock/demo", "/mock/results", "/saved/slides", "/saved/audio", "/saved/questions", "/credits/activity", "/credits/purchase"].includes(route);
+  const currentSection = route === "/dashboard" ? "Home"
+    : route === "/account" ? "Account"
+      : route === "/practice" ? "Practise" : route.startsWith("/mock") ? "Mock" : "";
+  const items = [
+    ["Home", "/dashboard", "layout-dashboard"],
+    ["Practise", "/practice", "book-open"],
+    ["Mock", "/mock", "clipboard-list"],
+    ["Account", "/account", "users-round"]
+  ];
+  app.innerHTML = `
+    <div class="app-shell d-flex flex-column min-vh-100 ${studentShell ? "student-shell" : ""}">
+      <header class="site-header navbar navbar-expand">
+        <div class="container">
+          <a class="brand navbar-brand" href="#/" aria-label="GoodScores Prep home">
+            <img class="header-app-icon" src="./assets/icons/app.svg" alt="" width="32" height="32">
+            <span>${pageLabel}</span>
+          </a>
+          <nav class="ms-auto d-flex align-items-center gap-2" id="header-auth-navigation" aria-label="Main navigation">
+          </nav>
+          ${studentShell ? `<button class="student-menu-trigger" id="student-menu-trigger" type="button" aria-label="Open quick access menu" aria-haspopup="dialog" aria-controls="student-menu" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></button>` : ""}
+        </div>
+      </header>
+      ${studentShell ? '<dialog class="student-menu" id="student-menu" aria-labelledby="student-menu-title"></dialog>' : ""}
+      ${studentShell ? `<nav class="student-nav" aria-label="Student navigation">
+        ${items.map(([label, path, glyph]) => `<a href="#${path}" class="student-nav-link ${currentSection === label ? "is-active" : ""}" ${currentSection === label ? 'aria-current="page"' : ""}>${icon(glyph)}<span>${label}</span></a>`).join("")}
+      </nav>` : ""}
+      <main class="flex-grow-1" id="page-view"></main>
+      ${route === "/" ? `<footer class="site-footer">
+        <div class="container">
+          <div class="footer-content">
+            <div>
+              <a class="brand brand-footer" href="#/" aria-label="GoodScores Prep home">
+                <span class="brand-mark" aria-hidden="true">G</span>
+                <span>GoodScores <strong>Prep</strong></span>
+              </a>
+              <p class="footer-intro">Syllabus study, AI lessons and mock exams for focused UTME preparation.</p>
+            </div>
+            <nav class="footer-links" aria-label="Footer navigation">
+              <span>Explore</span>
+              <a href="#/">Home</a>
+              <a href="#/agent/register">Referral benefits</a>
+              <a href="./privacy.html">Privacy policy</a>
+            </nav>
+          </div>
+          <div class="footer-bottom">&copy; ${new Date().getFullYear()} GoodScores Prep. All rights reserved.</div>
+        </div>
+      </footer>` : ""}
+    </div>
+  `;
+  updateHeaderNavigation();
+  if (studentShell) mountStudentMenu(app, async () => {
+    if (route === "/dashboard") await renderRoute();
+  });
+  return app.querySelector("#page-view");
+}
+
+async function renderRoute() {
+  if (disposeCurrentPage) {
+    disposeCurrentPage();
+    disposeCurrentPage = null;
+  }
+  const hashRoute = window.location.hash.slice(1).split("?")[0] || "/";
+  const route = hashRoute;
+  const page = renderShell(route);
+  const showLoader = route === "/dashboard" || route === "/mock" || route.startsWith("/mock/");
+  let loader;
+  if (showLoader) {
+    const targetYear = window.GOODSCORES_CONFIG?.examTargetYear;
+    const year = Number.isInteger(targetYear) && targetYear >= 2000 && targetYear <= 9999 ? targetYear : 2027;
+    loader = document.createElement("div");
+    loader.className = "page-loader";
+    loader.setAttribute("role", "status");
+    loader.setAttribute("aria-label", "Loading page");
+    loader.innerHTML = `<img src="./assets/icons/app.svg" alt="" width="96" height="96"><strong>UTME ${year}</strong><span class="visually-hidden">Loading…</span>`;
+    app.append(loader);
+  }
+  try {
+    const dispose = await renderPage(route, page);
+    if (typeof dispose === "function") {
+      if (page.isConnected) disposeCurrentPage = dispose;
+      else dispose();
+    }
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Could not load the page.");
+  } finally {
+    loader?.remove();
+  }
+}
+
+async function renderPage(route, page) {
+  if (!await enforceRouteAccess(route)) {
+    return;
+  }
+  if (route !== "/mock/exam") {
+    refreshHeaderAuthentication();
+  } else {
+    window.GOODSCORES_EXAM_LOCKED = true;
+  }
+
+  if (route === "/register" || route === "/login" || route === "/agent/register" || route === "/agent/login") {
+    const mode = route === "/agent/register"
+      ? "agent-register"
+      : route === "/agent/login" ? "agent-login" : route.slice(1);
+    page.innerHTML = renderAuth(mode);
+    mountAuth(page, mode, navigate);
+    return;
+  }
+
+  if (route === "/onboarding") {
+    await mountOnboarding(page, navigate);
+    return;
+  }
+
+  if (route === "/dashboard") {
+    await mountDashboard(page, navigate);
+    return;
+  }
+
+  if (route === "/account") {
+    const hashQuery = window.location.hash.split("?")[1] ?? "";
+    await mountAccount(page, navigate, new URLSearchParams(hashQuery).get("tab"));
+    return;
+  }
+
+  if (route === "/practice") {
+    return mountPractice(page, navigate);
+  }
+  if (route.startsWith("/saved/") && studentRoutes.has(route)) {
+    await mountSaved(page, route.slice("/saved/".length));
+    return;
+  }
+  if (route === "/credits/activity" || route === "/credits/purchase") {
+    await mountCredits(page, route === "/credits/purchase", navigate);
+    return;
+  }
+
+  if (route === "/mock") {
+    const profile = await apiGet("/api/auth/me");
+    if (!profile.user || (profile.user.accessExpiresAt !== null && typeof profile.user.accessExpiresAt !== "string")) {
+      throw new Error("Could not load your subscription status.");
+    }
+    const expiry = profile.user.accessExpiresAt
+      ? new Date(`${profile.user.accessExpiresAt.replace(" ", "T")}Z`) : null;
+    const active = expiry && expiry > new Date();
+    const demoEligible = profile.user.accessExpiresAt === null;
+    page.innerHTML = `<section class="container py-5"><div class="card border-0 shadow-sm"><div class="card-body p-4 p-md-5">
+      <p class="eyebrow">Mock exams</p><h1 class="h2 fw-bold">Simulate the real exam</h1>
+      <p class="text-secondary">Prepare your four subjects and take a two-hour timed mock in the installed app.</p>
+      ${active ? '<a class="btn btn-primary" href="#/mock/prepare">Prepare a mock</a>' : '<p>Activate your subscription to prepare a full mock.</p><a class="btn btn-primary" href="#/account?tab=subscription">Manage subscription</a>'}
+      ${demoEligible ? '<a class="btn btn-outline-success ms-sm-2 mt-2 mt-sm-0" href="#/mock/demo">Try a 7-question demo</a>' : ""}
+    </div></div></section>`;
+    return;
+  }
+  if (route === "/agent") {
+    await mountAgentDashboard(page, navigate);
+    return;
+  }
+
+  if (route === "/payment/return") {
+    await mountPaymentReturn(page, navigate);
+    return;
+  }
+
+  if (route === "/mock/prepare") {
+    await mountMockPreparation(page, navigate);
+    return;
+  }
+
+  if (route === "/mock/demo") {
+    await mountDemoPreparation(page, navigate);
+    return;
+  }
+
+  if (route === "/mock/exam") {
+    await mountExamRunner(page);
+    return;
+  }
+
+  if (route === "/mock/results") {
+    const hashQuery = window.location.hash.split("?")[1] ?? "";
+    const resultId = new URLSearchParams(hashQuery).get("id");
+    await mountExamResult(page, resultId);
+    return;
+  }
+
+  if (route !== "/") {
+    navigate("/");
+    return;
+  }
+
+  page.innerHTML = renderLanding(getAuthNavigation());
+  updateHeaderNavigation();
+}
+
+window.addEventListener("goodscores:auth-navigation-change", updateHeaderNavigation);
+window.addEventListener("online", async () => {
+  const auth = getAuthNavigation();
+  if (auth.role !== "student" || !auth.userId || window.GOODSCORES_EXAM_LOCKED) return;
+  try {
+    await apiGet("/api/auth/me", { refresh: true });
+    await getMockProgress(auth.userId, { refresh: true });
+    if (window.location.hash.split("?")[0] === "#/dashboard") await renderRoute();
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Could not sync your progress after reconnecting.");
+  }
+});
+async function initializeApp() {
+  if (isInstalledPwa() && getStoredAuthRole() === "student"
+    && window.location.hash.split("?")[0] !== "#/mock/exam") {
+    try {
+      if (await getActiveExam()) {
+        navigate("/mock/exam");
+        return;
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not check the active exam.");
+    }
+    if (!window.location.hash || window.location.hash === "#/") {
+      navigate("/dashboard");
+      return;
+    }
+  }
+  await renderRoute();
+}
+
+window.addEventListener("hashchange", () => {
+  const route = window.location.hash.slice(1).split("?")[0] || "/";
+  if (window.GOODSCORES_EXAM_LOCKED && route !== "/mock/exam") {
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${window.location.search}#/mock/exam`
+    );
+    return;
+  }
+  initializeApp();
+});
+initializeApp();
+
+if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register(new URL("../../sw.js", import.meta.url)).catch((error) => {
+      console.error("Service worker registration failed:", error);
+    });
+  });
+}

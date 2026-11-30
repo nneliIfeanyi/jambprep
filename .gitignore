@@ -1,0 +1,7 @@
+.env
+node_modules/
+backend/.env
+backend/.env.local
+backend/.env.development
+backend/logs/
+pdfs/

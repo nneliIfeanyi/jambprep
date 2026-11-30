@@ -1,0 +1,379 @@
+# GoodScores Prep
+
+The project is split between this static PWA frontend and the separate
+`goodscores-prep-api` PHP API. The API's `public/` directory is its web entry
+point, `src/` contains server-only code, and `migrations/` contains database
+migrations.
+
+The frontend never receives the SdashAPI, Paystack, or Brevo secret keys.
+
+## Database setup
+
+Create a MySQL/MariaDB database, for example `goodscores_prep`, then import
+`goodscores-prep-api/migrations/001_initial_schema.sql`, followed by
+`goodscores-prep-api/migrations/002_payments_referrals.sql` and
+`goodscores-prep-api/migrations/003_student_progress_devices.sql`, then
+`goodscores-prep-api/migrations/004_student_account.sql` using phpMyAdmin or your hosting
+control panel. The seed data reflects the published SdashAPI subject catalog;
+availability for a particular UTME year is checked through SdashAPI when a
+question set or free demo is requested.
+
+For the syllabus database, also apply
+`goodscores-prep-api/migrations/005_syllabus.sql`. The 22 processed documents
+have SHA-256 source identifiers, extracted text for every PDF page, structured
+section/topic/entry records, and page references. All are marked `needs_review`:
+verify them against the supplied PDFs before treating them as authoritative
+lesson or AI question material. Arabic, Physics, and Music were skipped. French
+and Physical and Health Education are stored without a subject-catalog link,
+because they are not currently practice subjects.
+
+The PDF extraction tools require Python and PyMuPDF 2.2 (the core package is
+sufficient: `python -m pip install --no-deps PyMuPDF==2.2`). From the parent
+directory, the extractor processes the supplied PDFs except Arabic, Physics,
+Music, and the already-imported Agriculture PDF. Each JSON output is a review
+intermediate; imports are transactional and reject duplicate source hashes:
+
+```powershell
+python .\goodscores-prep-api\tools\extract-syllabus-pdfs.py .\goodscores-prep\pdfs .\syllabus-output
+Get-ChildItem .\syllabus-output\*.json | Sort-Object Name | ForEach-Object { php .\goodscores-prep-api\tools\import-syllabus.php $_.FullName }
+```
+
+Arabic right-to-left text, Physics symbols, and Music notation still need
+separate extraction and visual verification.
+
+## AI tutor and practice
+
+Apply `goodscores-prep-api/migrations/006_ai_tutor.sql` after the syllabus
+migration, then apply `goodscores-prep-api/migrations/008_lesson_explanations.sql`
+and `goodscores-prep-api/migrations/009_shared_lessons.sql` for lesson
+explanations and shared lesson reuse. Practice offers searchable subject and
+topic dropdowns and lists imported topics, including those awaiting review;
+students should verify generated information against their syllabus and textbooks.
+When a topic has no shared lesson, generating it sends the selected topic and
+syllabus entries to OpenAI. The generated lesson is stored by topic and reused
+for later requests; the migration backfills each topic from its latest existing
+lesson. Each request still costs 25 credits and creates a separate user's lesson;
+audio and personal explanations are not shared. A topic's row is locked during
+generation to prevent concurrent requests generating duplicate lessons.
+The API saves lessons and optional AI-generated voiceover per student. Slides
+are rendered as images and exported as a PowerPoint presentation. Diagrams are
+simple text-based concept flows generated with the lesson, not separate
+image-model requests. The server retries once if a diagram has invalid steps.
+
+Set `OPENAI_API_KEY` in the API's private environment file, never in the
+frontend. Optional `OPENAI_LESSON_MODEL`, `OPENAI_VOICE_MODEL`, and
+`OPENAI_VOICE` settings are shown in the API's `.env.example`. The default
+speech model is scheduled for shutdown on 6 January 2027; replace the speech
+integration with a supported OpenAI speech workflow before then.
+Voiceover audio is stored in MySQL: set the server's `max_allowed_packet` to
+at least 16M and reconnect/restart MySQL as appropriate for the installation.
+XAMPP's server setting is under `[mysqld]` in `C:\xampp\mysql\bin\my.ini`.
+This is a server-wide setting; coordinate changes with other users. If an audio
+file exceeds the active connection's limit, saving fails without charging credits.
+
+AI credits are separate from paid mock access. A lesson costs 25 credits and
+its voiceover costs 45 credits. Students can expand a slide or ask a question
+about it for 10 credits per response; explanations are saved with the lesson.
+Failures roll back the charge. New student
+accounts receive 100 free welcome credits at registration; existing accounts
+and sales-agent accounts are not credited. Students can buy
+500 credits for ₦500, 1,000 for ₦1,000, or 7,000 for ₦5,000. Credits are
+added only after Paystack verification. Credits can also be granted manually
+from the server with an audit reason:
+
+```powershell
+php .\goodscores-prep-api\tools\ai-credits.php student@example.com 100 "Initial AI credit grant"
+```
+
+The student header's quick-access menu shows the credit balance and activity,
+saved slides, saved audio, and bookmarked questions. Save a generated lesson or its voiceover from the lesson viewer;
+the slides screen lists only explicitly saved slides. Bookmark
+questions while reviewing a mock result. These selections and bookmarks are
+stored per account on the current device and do not sync between devices.
+Saved lessons and audio still require the server to open. The menu also provides
+progress refresh and a device-local light/dark theme preference.
+
+PowerPoint export uses a local PptxGenJS bundle. After installing dependencies
+with `npm install`, rebuild it with `npm run build:pptx`. It does not need an
+AI call or additional credits.
+The locally bundled Choices.js dropdown assets can be rebuilt with
+`npm run build:choices`.
+
+With the local API database configured, the isolated credit tests use temporary
+database tables and a mocked provider (no OpenAI calls):
+
+```powershell
+php .\goodscores-prep-api\tests\registration-credits-test.php
+foreach ($case in @('success','replay','insufficient','failure','unconfigured','voice','voice-failure','voice-replay','voice-too-large')) {
+  php .\goodscores-prep-api\tests\ai-tutor-test.php $case
+}
+php -n .\goodscores-prep-api\tests\openai-diagram-test.php
+php .\goodscores-prep-api\tests\lesson-explanations-test.php
+php .\goodscores-prep-api\tests\shared-lessons-test.php
+```
+
+## Local development
+
+Place the frontend at `C:\xampp\htdocs\goodscores-prep` and the API at
+`C:\xampp\htdocs\goodscores-prep-api`. Start Apache and MySQL in XAMPP, then
+open `http://localhost/goodscores-prep/`. No terminal server is needed.
+Bootstrap 5.3 CSS is loaded from jsDelivr.
+Lucide icons are bundled locally for offline use; their licence is in
+`assets/icons/lucide.LICENSE`.
+
+The API loads `C:\xampp\htdocs\.env` by default. Set `DB_NAME`, `DB_USER`,
+`DB_PASSWORD`, and `FRONTEND_ORIGIN=http://localhost` there; use
+`goodscores-prep-api/.env.example` as the variable-name reference. Prefer an
+environment file outside `htdocs`, configured through `APP_ENV_FILE` in Apache.
+Set `APP_ENV_FILE` in the server environment, not inside the environment file
+itself; it selects which file to load before that file is read.
+If it remains in `htdocs`, Apache must honor its `.htaccess`: verify that
+`http://localhost/.env` returns 403. Also verify the API root `.htaccess` blocks
+direct access to `src/` and `migrations/`.
+
+The frontend uses `http://localhost/goodscores-prep-api/public` for localhost
+(using the current origin) and `https://api.leadstar.com.ng/prep` on other
+hosts. The local API health endpoint is
+`http://localhost/goodscores-prep-api/public/api/health`; it confirms database
+connectivity. Authentication uses HttpOnly session cookies and CSRF tokens.
+Student sign-ins persist across browser restarts and renew for one year when
+used. Signing out, clearing browser data, a password change on another device,
+or one year of inactivity requires signing in again. Deployments must keep
+the API's session files on persistent storage shared by all API instances.
+Set `SESSION_SAVE_PATH` to a writable private directory outside the web root;
+the default is the API's `storage/sessions` directory, which requires the API
+web server to expose only `public/` (or enforce its access-denying `.htaccess`).
+Changing the session storage location signs existing users out once.
+The loader's target exam year can be changed through `examTargetYear` in
+`config.js`; it does not change the year selected for mock questions.
+Never commit real keys.
+Action errors appear as dismissible toast notifications; successful actions
+also show a toast that disappears automatically. Persistent guidance and exam
+state remain on their respective pages.
+
+Current API routes include:
+
+- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`
+- `POST /api/agent/register`
+- `GET /api/auth/me`, `GET /api/csrf-token`
+- `GET /api/catalog/subjects`, `PUT /api/onboarding/subjects`
+- `GET /api/questions/years`, `POST /api/questions/fetch`, `POST /api/questions/demo`
+- `POST /api/payments/activation/initialize`, `POST /api/payments/verify`
+- `POST /api/paystack/webhook`, `GET /api/agent/performance`
+- `POST /api/devices/authorize`, `GET /api/mock/results`, `POST /api/mock/results`
+- `PATCH /api/account/profile`, `POST /api/account/password`
+- `GET /api/account/devices`, `POST /api/account/feedback`
+
+Full onboarding requires exactly four subjects, including Use of English. For
+Netlify and DirectAdmin, use HTTPS and a custom app/API domain under the same
+site where possible so secure session cookies work reliably.
+New student and agent passwords must have at least 6 characters, including an
+ASCII digit and a punctuation or symbol character; the server limits them to
+1024 UTF-8 bytes. Existing passwords remain valid for sign-in.
+
+## Payments and sales referrals
+
+Apply `goodscores-prep-api/migrations/007_credit_purchases.sql` after the AI
+tutor migration before deploying the updated payment API. Existing payment rows
+remain subscription purchases. The server fixes package prices and quantities
+when checkout is initialized; verification and signed webhooks use the recorded
+purchase and add credits exactly once. AI credit purchases do not earn referral
+commissions or consume a student's first-subscription commission eligibility.
+
+The payment tests use isolated temporary database tables and a mocked provider
+(no Paystack requests):
+
+```powershell
+php .\goodscores-prep-api\tests\payment-controller-test.php
+php .\goodscores-prep-api\tests\payment-service-test.php
+```
+
+For local mock testing only, you can grant an existing student access using
+phpMyAdmin. Select the GoodScores database and find the student's ID:
+
+```sql
+SELECT id, email, access_expires_at FROM users WHERE email = 'student@example.com';
+```
+
+Confirm the ID, then replace `123` below with that ID:
+
+```sql
+UPDATE users
+SET access_expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 YEAR)
+WHERE id = 123;
+```
+
+Refresh the student's dashboard to see active access. This overwrites any
+existing expiry and grants access only; it does not record a payment, create
+an activation code, or credit a referral commission. Use real Paystack test
+payments to test the payment flow.
+
+Set `PAYSTACK_SECRET_KEY` only in the server-side `.env`; never put it in the
+frontend. Set `APP_ENCRYPTION_KEY` to a private 64-character hexadecimal key
+(generate one with the command below); subscription checkout requires it before
+it contacts Paystack. Set `PAYSTACK_CALLBACK_URL` to the app's actual entry URL.
+For local XAMPP development, use
+`http://localhost/goodscores-prep/` (keep `FRONTEND_ORIGIN=http://localhost`
+for CORS). In production, use the HTTPS PWA URL, including its subfolder if
+applicable, for example `https://prep.example.com/`.
+
+The callback URL is the user's return destination, not the webhook. After
+Paystack redirects back with a `reference` or `trxref`, the PWA opens its
+payment-return screen and calls `POST /api/payments/verify`; the API verifies
+the transaction with Paystack and activates the subscription in the database.
+Separately, configure the webhook URL in the Paystack Dashboard as the
+API's publicly reachable HTTPS endpoint, for example
+`https://api.example.com/api/paystack/webhook`. The signed webhook can update
+the payment even if the user closes the browser before returning to the app.
+The callback can default to `FRONTEND_ORIGIN`, but set it explicitly when the
+app is hosted in a subfolder. Configure the key, callback URL, webhook and
+encryption key before accepting payments; use Paystack test keys and verify
+both checkout flows before switching to live keys. The base yearly price is `ACTIVATION_BASE_PRICE_NGN` (default
+₦4,500); `ACTIVATION_REFERRAL_PRICE_NGN` sets the promotional price for users who
+register with a valid sales-agent referral code (default ₦2,500). The referral
+must be supplied during registration; it cannot be added later at checkout.
+Successful payments activate one year immediately. When someone renews before
+their current access expires, the new year is added to the existing expiry.
+
+Generate a private 32-byte encryption key and set it as `APP_ENCRYPTION_KEY`:
+
+```powershell
+php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+```
+
+Activation codes are encrypted at rest and shown to the paying user after
+server-side verification; the account is already activated when the code is
+shown. Keep the encryption key stable and backed up. Losing or changing it
+prevents the server from displaying previously issued codes again.
+
+Agents register through the separate `#/agent/register` flow and sign in at
+`#/agent/login`. Registration creates a dedicated agent account and assigns a
+unique referral code; the agent dashboard displays its shareable link. Agent
+accounts are separate from student accounts, and the same email cannot be used
+for both. Sign out before registering or signing into a different account. The
+student and agent portals have role-specific navigation; direct navigation to
+the other portal returns to the account's own dashboard. Student-only API
+features also reject agent sessions.
+
+The browser uses one session cookie per browser profile, so an agent and a
+student cannot stay signed in simultaneously in the same profile. Use separate
+browser profiles (or a separate browser) to test both accounts at once.
+Enrollment is immediate without admin approval. Registration also accepts
+student `?ref=CODE` links and validates them server-side. Referred students pay
+the promotional amount; all others pay the base amount. The database ledger
+records a 20% commission on the amount actually paid for a referred student's
+first confirmed subscription payment only (₦500 on a ₦2,500 promo purchase); later payments
+do not earn another referral commission. The agent dashboard shows sign-ups,
+confirmed sales, and commission totals. It is a ledger/report only—commission
+approval and actual payouts are not automated in this phase.
+Use Paystack test credentials and a publicly reachable HTTPS callback/webhook
+to test the full flow before enabling live keys.
+
+The next-phase payout and platform-admin requirements are tracked in
+[PAYOUT_ADMIN_TODO.md](./PAYOUT_ADMIN_TODO.md).
+
+## Student progress and devices
+
+The Home dashboard syncs full-mock scores and subject summaries to the API.
+It fetches new summaries on sign-in, reconnection, and manual refresh; navigation
+uses the local cache. Pending results are retained on the device and retried.
+Previously saved results without an account ID are not uploaded. Full question
+and answer review remains on the original device; provider questions are not
+stored in the API database. Confirm the provider's licence before implementing
+server-side question storage.
+
+Paid mock preparation registers a browser profile as a device, with at most
+two registered profiles per student. An online check is required before
+starting a full mock; an active exam can continue offline. Free demos do not
+consume a paid-device slot. Browser storage can be cleared or copied, so this
+is a deterrent rather than hardware-level enforcement. Clearing storage can
+also require support to replace a device.
+
+Until the support console exists, an authorized operator can list a student's
+devices and remove the approved device from the API host:
+
+```powershell
+php C:\xampp\htdocs\goodscores-prep-api\tools\student-devices.php list student@example.com
+php C:\xampp\htdocs\goodscores-prep-api\tools\student-devices.php remove student@example.com DEVICE_ID
+```
+
+Verify the student's identity and approval before removal. The tool must be
+run from the command line by an authorized operator; the student can then
+register a replacement. Real-time server push, an AI tutor, and a support
+admin console are not implemented yet.
+
+## Student account and support
+
+Students can change their display name, view their subscription and registered
+browser devices, contact support, and change their password while signed in.
+Changing a password signs out other sessions on their next online API request.
+Five incorrect current-password attempts temporarily block password changes
+for 15 minutes.
+Forgotten-password email recovery is not provided.
+
+The support page links to support@goodscores.com.ng and WhatsApp
++234 704 118 4519. Feedback is sent to that email via Brevo's transactional
+email API, including the student's name and account email. Set
+`BREVO_API_KEY` and `BREVO_SENDER_EMAIL` in the server-only environment;
+the sender address must be verified in Brevo. A missing configuration or
+failed delivery is reported to the student, who can contact support directly.
+Brevo accepting a message does not guarantee delivery. Feedback is limited to
+one attempt per student per minute and is not stored in the application
+database. Do not put keys in frontend configuration.
+
+## UTME question preparation
+
+Set `SDASH_API_KEY` only in the server-side private `.env`; the PWA does not
+receive the token. Paid students can prepare questions from the dashboard. The
+PWA caches each subject/year set in the browser's IndexedDB and merges later
+fetches by question ID. A mock uses one year across all four subjects and aims
+for 60 Use of English questions plus 40 for each remaining subject. Preparation
+opens a subject-by-subject cache view for the selected year and reports the
+counts gathered. It permits 175–180 unique questions across all four subjects;
+it blocks starting if more than five are missing. Repeated provider results or
+fetch limits can prevent gathering all available questions, so retry a subject
+when necessary. Question diagrams are loaded from their provider URLs, not
+stored in the question cache, so they may be unavailable offline or if the
+provider URL stops working. Failed diagrams and unsupported URLs from newly
+fetched questions are reported in the exam and review; older cached records
+may already have discarded unsupported URLs.
+
+The timed runner starts only when the user starts a prepared mock. It lasts two
+hours, saves answers and results on the device, and includes a four-operation
+calculator. Exam screens require the installed PWA to be open in standalone
+mode. In-app navigation is locked during an attempt. A full mock can be
+resumed after leaving the app, but its two-hour deadline continues to run.
+If the browser suspends or closes the app at time-up, the attempt is submitted
+when the app resumes; answers cannot be saved after the deadline. The deadline
+is device-local and depends on the device clock. Untimed demos retain their
+existing automatic submission when the app is left or hidden.
+
+On supported Windows Chrome or Edge installations, the preparation screen can
+request that the installed app open via a `web+goodscores` protocol link.
+The browser or operating system may ask permission, show an app picker, or not
+support the link. If it does not open, use the app icon instead; an existing
+installation may need to update or be reinstalled to register the handler.
+The link opens preparation and does not start an exam automatically.
+
+Signed-in users with saved subjects who have never subscribed can start a free
+demo from the Mock page. Users with an active or expired subscription cannot
+start new demos.
+Each attempt has at most seven questions from one selected subject; another
+attempt can be started afterward. Demo questions are fetched server-side and
+the SdashAPI key is never sent to the browser.
+
+SdashAPI allows a maximum of 50 questions per request. Additional requests may
+return previously fetched random questions, so the app deduplicates them and
+stops after repeated fetches fail to add unique questions. Confirm that your
+SdashAPI plan/licence permits the intended on-device retention and offline use
+before deploying persistent question caching.
+
+## Deployment
+
+Deploy this frontend directory to Netlify or place its contents in a shared-hosting
+subfolder. Its static asset and PWA paths work from either a site root or a
+subfolder. Point the DirectAdmin PHP document root at the API's `public/`, set
+`FRONTEND_ORIGIN` to the exact PWA origin, and keep the server `.env` outside
+the public document root. Configure `FRONTEND_ORIGIN` to the exact deployed
+frontend origin. The production API URL is selected automatically by
+`config.js`; change it there only when deploying to a different API.
