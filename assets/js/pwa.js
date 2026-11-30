@@ -77,6 +77,56 @@ export async function promptPwaInstall() {
   return choice.outcome;
 }
 
+const BANNER_DISMISSED_KEY = "goodscores-prep:install-banner-dismissed";
+let removeBannerListener = null;
+
+function bannerDismissed() {
+  try {
+    return localStorage.getItem(BANNER_DISMISSED_KEY) === "1";
+  } catch (error) {
+    return false;
+  }
+}
+
+export function mountInstallBanner(header) {
+  removeBannerListener?.();
+  removeBannerListener = null;
+  if (!header) return;
+
+  const banner = document.createElement("div");
+  banner.className = "install-banner";
+  banner.id = "install-banner";
+  banner.hidden = true;
+  banner.innerHTML = `
+    <div class="container install-banner-inner">
+      <button class="btn btn-primary btn-sm" type="button" data-install>Install app</button>
+      <button class="btn-close install-banner-close" type="button" data-dismiss aria-label="Dismiss"></button>
+    </div>
+  `;
+  header.after(banner);
+
+  const update = () => {
+    banner.hidden = !canPromptPwaInstall() || isInstalledPwa() || bannerDismissed();
+  };
+  banner.querySelector("[data-install]").addEventListener("click", async () => {
+    try {
+      await promptPwaInstall();
+    } catch (error) {
+      console.error("Could not open the installation prompt.", error);
+    }
+  });
+  banner.querySelector("[data-dismiss]").addEventListener("click", () => {
+    try {
+      localStorage.setItem(BANNER_DISMISSED_KEY, "1");
+    } catch (error) {
+      console.error("Could not save the banner dismissal.", error);
+    }
+    banner.hidden = true;
+  });
+  update();
+  removeBannerListener = onPwaInstallStateChange(update);
+}
+
 function notifyInstallStateChange() {
   window.dispatchEvent(new Event("goodscores:pwa-install-state-change"));
 }

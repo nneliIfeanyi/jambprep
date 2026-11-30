@@ -1,0 +1,86 @@
+import { ApiError, apiGet, apiRequest } from "../api.js";
+import { escapeHtml, showToast } from "../dom.js";
+import { createActiveExam, getActiveExam, getCachedMockProgress, getExamResult } from "../questionCache.js";
+
+function hasActiveAccess(expiry) {
+  if (typeof expiry !== "string") return false;
+  const date = new Date(`${expiry.replace(" ", "T")}Z`);
+  return Number.isFinite(date.getTime()) && date > new Date();
+}
+
+export async function mountMock(root, navigate) {
+  const profile = await apiGet("/api/auth/me");
+  if (!profile.user || (profile.user.accessExpiresAt !== null && typeof profile.user.accessExpiresAt !== "string")) {
+    throw new Error("Could not load your subscription status.");
+  }
+  const active = hasActiveAccess(profile.user.accessExpiresAt);
+  const demoEligible = profile.user.accessExpiresAt === null;
+  root.innerHTML = `<section class="container py-5"><div class="card border-0 shadow-sm"><div class="card-body p-4 p-md-5">
+    <p class="eyebrow">Mock exams</p><h1 class="h2 fw-bold">Simulate the real exam</h1>
+    <p class="text-secondary">Prepare your four subjects and take a two-hour timed mock.</p>
+    ${active ? '<a class="btn btn-primary" href="#/mock/prepare">Prepare a mock</a>' : '<p>Activate your subscription to prepare a full mock.</p><a class="btn btn-primary" href="#/account?tab=subscription">Manage subscription</a>'}
+    ${demoEligible ? '<a class="btn btn-outline-success ms-sm-2 mt-2 mt-sm-0" href="#/mock/demo">Try a 7-question demo</a>' : ""}
+    <section class="mt-4" aria-labelledby="recent-mocks-heading">
+      <h2 class="h5 fw-bold" id="recent-mocks-heading">Recent mocks</h2>
+      <p class="small text-secondary">Retake completed mocks using questions saved on this device. A retake starts a new two-hour attempt.</p>
+      <div id="recent-mocks"><span role="status">Loading recent mocks…</span></div>
+    </section>
+  </div></div></section>`;
+
+  const recentContainer = root.querySelector("#recent-mocks");
+  try {
+    const progress = await getCachedMockProgress(profile.user.id);
+    const recent = (progress?.results ?? [])
+      .filter((result) => progress.localIds.has(result.id))
+      .sort((a, b) => b.submittedAt - a.submittedAt)
+      .slice(0, 5);
+    recentContainer.innerHTML = recent.length ? `<ul class="list-group list-group-flush">${recent.map((result) => `
+      <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>${escapeHtml(String(result.year))} mock · ${escapeHtml(new Date(result.submittedAt).toLocaleDateString())} · ${escapeHtml(String(result.score))}/${escapeHtml(String(result.total))}</span>
+        ${active ? `<button class="btn btn-outline-success btn-sm" type="button" data-retake-id="${escapeHtml(result.id)}">Retake mock</button>` : '<span class="small text-secondary">Activate subscription to retake</span>'}
+      </li>`).join("")}</ul>` : '<p class="text-secondary mb-0">No completed mocks saved on this device yet.</p>';
+
+    recentContainer.querySelectorAll("[data-retake-id]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const currentProfile = await apiGet("/api/auth/me", { refresh: true });
+          if (!currentProfile.user || currentProfile.user.id !== profile.user.id) {
+            throw new Error("Your account has changed. Reload the page before retaking a mock.");
+          }
+          if (!hasActiveAccess(currentProfile.user.accessExpiresAt)) {
+            showToast("Activate your subscription to retake a mock.");
+            navigate("/account?tab=subscription");
+            return;
+          }
+          await apiRequest("/api/devices/authorize", {
+            method: "POST",
+            body: { label: navigator.userAgent.slice(0, 160) || "Browser" }
+          });
+          const activeExam = await getActiveExam();
+          if (activeExam) {
+            showToast("Resume your active exam before starting another.");
+          } else {
+            const result = await getExamResult(button.dataset.retakeId);
+            if (!result || result.mode !== "full" || result.userId !== profile.user.id) {
+              throw new Error("This mock is no longer available on this device.");
+            }
+            await createActiveExam({ mode: "full", year: result.year, questions: result.questions });
+          }
+          window.GOODSCORES_EXAM_LOCKED = true;
+          navigate("/mock/exam");
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401) {
+            navigate("/login");
+            return;
+          }
+          showToast(error instanceof Error ? error.message : "Could not retake the mock.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  } catch (error) {
+    recentContainer.textContent = error instanceof Error ? error.message : "Could not load recent mocks.";
+  }
+}

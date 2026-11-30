@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import vm from "node:vm";
+
+const source = await readFile(new URL("../assets/js/pages/practiceCbt.js", import.meta.url), "utf8");
+
+async function setup({ activeExam = null, failure = false } = {}) {
+  const calls = [];
+  function element(value = "") {
+    let html = "";
+    return {
+      value, disabled: false, hidden: false, textContent: "",
+      set innerHTML(content) {
+        html = content;
+        const firstOption = content.match(/<option value="([^"]*)"/);
+        if (firstOption) this.value = firstOption[1];
+      },
+      get innerHTML() { return html; },
+      addEventListener(type, handler) { this[type] = handler; }
+    };
+  }
+  const controls = {
+    "#cbt-subject": element(), "#cbt-topic": element(), "#cbt-subtopic": element(),
+    "#cbt-count": element("20"), "#cbt-duration": element("30"),
+    "#cbt-status": element(), "#cbt-retry-subtopics": element()
+  };
+  const submit = element();
+  const form = {
+    elements: [...Object.values(controls), submit],
+    querySelector() { return submit; },
+    reportValidity() { return true; },
+    addEventListener(type, handler) { this[type] = handler; }
+  };
+  const root = {
+    innerHTML: "",
+    querySelector(selector) {
+      if (selector === "#cbt-form") return form;
+      if (controls[selector]) return controls[selector];
+      throw new Error(`Unexpected selector: ${selector}`);
+    }
+  };
+  const context = vm.createContext({ window: {}, crypto: { randomUUID: () => "request-id" } });
+  const mocks = {
+    "../api.js": {
+      ApiError: class ApiError extends Error {},
+      apiGet: async (path) => {
+        calls.push(["get", path]);
+        return { subtopics: [{ id: 3, text: "Cell structure" }] };
+      },
+      apiRequest: async (path, options) => {
+        calls.push(["request", path, options.body]);
+        if (failure) throw vm.runInContext('new Error("Generation failed.")', context);
+        return { questions: Array.from({ length: options.body.questionCount }, (_, id) => ({ id })) };
+      }
+    },
+    "../dom.js": { escapeHtml: String, showToast: (message) => calls.push(["toast", message]) },
+    "../questionCache.js": {
+      getActiveExam: async () => activeExam,
+      createActiveExam: async (exam) => calls.push(["create", exam])
+    }
+  };
+  const module = new vm.SourceTextModule(source, { context });
+  await module.link((specifier) => {
+    const exports = mocks[specifier];
+    if (!exports) throw new Error(`Unexpected dependency: ${specifier}`);
+    return new vm.SyntheticModule(Object.keys(exports), function () {
+      for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
+    }, { context });
+  });
+  await module.evaluate();
+  module.namespace.mountPracticeCbt(root, {
+    documents: [{ id: 1, name: "Biology" }],
+    topics: [{ id: 2, document_id: 1, section: "Life", title: "Cells" }]
+  }, (path) => calls.push(["navigate", path]));
+  await new Promise((resolve) => setImmediate(resolve));
+  return { calls, context, controls, form, submit };
+}
+
+test("generates the selected subtopic and starts a 60-question, 10-minute practice", async () => {
+  const { calls, context, controls, form } = await setup();
+  controls["#cbt-subtopic"].value = "3";
+  controls["#cbt-count"].value = "60";
+  controls["#cbt-duration"].value = "10";
+  await form.submit({ preventDefault() {} });
+  const request = calls.find(([type]) => type === "request");
+  assert.equal(request[1], "/api/tutor/practice");
+  assert.equal(request[2].topicId, 2);
+  assert.equal(request[2].subtopicId, 3);
+  assert.equal(request[2].questionCount, 60);
+  const exam = calls.find(([type]) => type === "create")[1];
+  assert.equal(exam.mode, "practice");
+  assert.equal(exam.questions.length, 60);
+  assert.equal(exam.durationMinutes, 10);
+  assert.equal(context.window.GOODSCORES_EXAM_LOCKED, true);
+  assert(calls.some(([type, path]) => type === "navigate" && path === "/mock/exam"));
+});
+
+test("does not generate questions while another exam is active", async () => {
+  const { calls, form } = await setup({ activeExam: { id: "active" } });
+  await form.submit({ preventDefault() {} });
+  assert(!calls.some(([type]) => type === "request" || type === "create"));
+  assert(calls.some(([type, path]) => type === "navigate" && path === "/mock/exam"));
+});
+
+test("reports generation failures and allows retry", async () => {
+  const { calls, form, submit } = await setup({ failure: true });
+  await form.submit({ preventDefault() {} });
+  assert(calls.some(([type, message]) => type === "toast" && message === "Generation failed."));
+  assert(!calls.some(([type]) => type === "create"));
+  assert.equal(submit.disabled, false);
+});

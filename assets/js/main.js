@@ -1,5 +1,6 @@
 import { apiGet, getAuthNavigation, getStoredAuthRole, ApiError } from "./api.js";
 import { mountAuth, renderAuth } from "./pages/auth.js";
+import { mountEmailAuth } from "./pages/emailAuth.js";
 import { mountDashboard } from "./pages/dashboard.js";
 import { mountAccount } from "./pages/account.js";
 import { mountAgentDashboard } from "./pages/agent.js";
@@ -7,12 +8,13 @@ import { renderLanding, renderLandingActions } from "./pages/landing.js";
 import { mountOnboarding } from "./pages/onboarding.js";
 import { mountPaymentReturn } from "./pages/payment.js";
 import { mountMockPreparation } from "./pages/mockPreparation.js";
+import { mountMock } from "./pages/mock.js";
 import { mountDemoPreparation } from "./pages/demoPreparation.js";
 import { mountPractice } from "./pages/practice.js";
 import { mountExamResult, mountExamRunner } from "./pages/examRunner.js";
 import { icon, showToast } from "./dom.js";
 import { getActiveExam, getMockProgress } from "./questionCache.js";
-import { isInstalledPwa } from "./pwa.js";
+import { isInstalledPwa, mountInstallBanner } from "./pwa.js";
 import { applySavedTheme, mountStudentMenu } from "./studentMenu.js";
 import { mountCredits, mountSaved } from "./pages/saved.js";
 
@@ -106,7 +108,13 @@ function updateHeaderNavigation() {
   }
   if (!auth.authenticated) {
     const route = window.location.hash.slice(1).split("?")[0];
-    if (route === "/agent/login" || route === "/agent/register") {
+    const emailRoute = ["/verify-email", "/resend-verification", "/forgot-password", "/reset-password"].includes(route);
+    const accountType = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("account");
+    if (emailRoute && accountType !== "agent" && accountType !== "student") {
+      navigation.innerHTML = "";
+      return;
+    }
+    if (route === "/agent/login" || route === "/agent/register" || (emailRoute && accountType === "agent")) {
       navigation.innerHTML = `
         <a class="btn btn-link nav-link" href="#/agent/login">${icon("log-in")} Agent sign in</a>
         <a class="btn btn-primary btn-sm" href="#/agent/register">${icon("user-plus")} Agent registration</a>
@@ -224,6 +232,10 @@ function renderShell(route) {
     "/register": "Create account",
     "/agent/login": "Agent sign in",
     "/agent/register": "Agent registration",
+    "/verify-email": "Verify email",
+    "/resend-verification": "Resend verification",
+    "/forgot-password": "Forgot password",
+    "/reset-password": "Reset password",
     "/agent": "Agent dashboard",
     "/onboarding": "Choose subjects",
     "/dashboard": "Home",
@@ -293,6 +305,7 @@ function renderShell(route) {
     </div>
   `;
   updateHeaderNavigation();
+  if (route !== "/mock/exam") mountInstallBanner(app.querySelector(".site-header"));
   if (studentShell) mountStudentMenu(app, async () => {
     if (route === "/dashboard") await renderRoute();
   });
@@ -351,6 +364,11 @@ async function renderPage(route, page) {
     return;
   }
 
+  if (["/verify-email", "/resend-verification", "/forgot-password", "/reset-password"].includes(route)) {
+    mountEmailAuth(page, route.slice(1));
+    return;
+  }
+
   if (route === "/onboarding") {
     await mountOnboarding(page, navigate);
     return;
@@ -380,20 +398,7 @@ async function renderPage(route, page) {
   }
 
   if (route === "/mock") {
-    const profile = await apiGet("/api/auth/me");
-    if (!profile.user || (profile.user.accessExpiresAt !== null && typeof profile.user.accessExpiresAt !== "string")) {
-      throw new Error("Could not load your subscription status.");
-    }
-    const expiry = profile.user.accessExpiresAt
-      ? new Date(`${profile.user.accessExpiresAt.replace(" ", "T")}Z`) : null;
-    const active = expiry && expiry > new Date();
-    const demoEligible = profile.user.accessExpiresAt === null;
-    page.innerHTML = `<section class="container py-5"><div class="card border-0 shadow-sm"><div class="card-body p-4 p-md-5">
-      <p class="eyebrow">Mock exams</p><h1 class="h2 fw-bold">Simulate the real exam</h1>
-      <p class="text-secondary">Prepare your four subjects and take a two-hour timed mock in the installed app.</p>
-      ${active ? '<a class="btn btn-primary" href="#/mock/prepare">Prepare a mock</a>' : '<p>Activate your subscription to prepare a full mock.</p><a class="btn btn-primary" href="#/account?tab=subscription">Manage subscription</a>'}
-      ${demoEligible ? '<a class="btn btn-outline-success ms-sm-2 mt-2 mt-sm-0" href="#/mock/demo">Try a 7-question demo</a>' : ""}
-    </div></div></section>`;
+    await mountMock(page, navigate);
     return;
   }
   if (route === "/agent") {
@@ -450,17 +455,18 @@ window.addEventListener("online", async () => {
   }
 });
 async function initializeApp() {
-  if (isInstalledPwa() && getStoredAuthRole() === "student"
+  if (getStoredAuthRole() === "student"
     && window.location.hash.split("?")[0] !== "#/mock/exam") {
     try {
-      if (await getActiveExam()) {
+      const activeExam = await getActiveExam();
+      if (activeExam && (isInstalledPwa() || activeExam.mode === "practice")) {
         navigate("/mock/exam");
         return;
       }
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Could not check the active exam.");
     }
-    if (!window.location.hash || window.location.hash === "#/") {
+    if (isInstalledPwa() && (!window.location.hash || window.location.hash === "#/")) {
       navigate("/dashboard");
       return;
     }

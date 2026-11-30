@@ -5,7 +5,6 @@ import {
   getMockProgress,
   saveExamAnswer
 } from "../questionCache.js";
-import { isInstalledPwa } from "../pwa.js";
 import { escapeHtml, formatQuestionText, icon, questionImage, showToast, watchQuestionImages } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
 
@@ -26,23 +25,6 @@ export async function mountExamRunner(root) {
   watchQuestionImages(content);
 
   try {
-    if (!isInstalledPwa()) {
-      window.GOODSCORES_EXAM_LOCKED = false;
-      loading.hidden = true;
-      content.innerHTML = `
-        <div class="card border-0 shadow-sm">
-          <div class="card-body p-4 p-md-5">
-            <p class="eyebrow">Install required</p>
-            <h1 class="h2 fw-bold">Open your exam in the GoodScores app</h1>
-            <p class="text-secondary">Install GoodScores Prep and open it from your home screen or app launcher before starting an exam.</p>
-            <a class="btn btn-primary" href="#/dashboard">${icon("arrow-left")} Back to dashboard</a>
-          </div>
-        </div>
-      `;
-      content.hidden = false;
-      return;
-    }
-
     const activeExam = await getActiveExam();
     if (!activeExam) {
       window.GOODSCORES_EXAM_LOCKED = false;
@@ -61,12 +43,12 @@ export async function mountExamRunner(root) {
       <div class="exam-toolbar card border-0 shadow-sm mb-3">
         <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
           <div>
-            <p class="eyebrow mb-1">${activeExam.mode === "full" ? "Full UTME mock" : "Free demo practice"}</p>
-            <h1 class="h5 fw-bold mb-0">${activeExam.year} · ${activeExam.questions.length} questions</h1>
+            <p class="eyebrow mb-1">${activeExam.mode === "full" ? "Full UTME mock" : activeExam.mode === "practice" ? "AI subject practice" : "Free demo practice"}</p>
+            <h1 class="h5 fw-bold mb-0">${activeExam.mode === "practice" ? escapeHtml(activeExam.questions[0].subjectName) : activeExam.year} · ${activeExam.questions.length} questions</h1>
           </div>
           <div class="d-flex align-items-center gap-2 ms-auto">
             <div class="text-end">
-              <span class="small text-secondary d-block">${activeExam.mode === "full" ? "Time remaining" : "Time limit"}</span>
+              <span class="small text-secondary d-block">${activeExam.mode !== "demo" ? "Time remaining" : "Time limit"}</span>
               <strong class="fs-4 font-monospace" id="exam-timer" role="timer" aria-live="off"></strong>
             </div>
             <button class="btn btn-outline-success" id="open-calculator" type="button" aria-haspopup="dialog" aria-controls="exam-calculator">${icon("calculator")} Calculator</button>
@@ -99,7 +81,7 @@ export async function mountExamRunner(root) {
               </div>
               <div class="question-map" id="question-map" role="group" aria-label="Go to question"></div>
               <button class="btn btn-danger w-100 mt-3" id="finish-exam" type="button">${icon("file-check-2")} Submit exam</button>
-              <p class="small text-secondary mt-2 mb-0">${activeExam.mode === "full"
+              <p class="small text-secondary mt-2 mb-0">${activeExam.mode !== "demo"
                 ? "You can leave and return, but the timer keeps running."
                 : "Leaving or hiding the app submits this demo."}</p>
             </div>
@@ -139,13 +121,13 @@ export async function mountExamRunner(root) {
 
       <dialog class="exam-confirm" id="finish-confirmation" aria-labelledby="finish-confirmation-title" aria-describedby="finish-confirmation-message">
         <div class="p-4">
-          <h2 class="h5 fw-bold" id="finish-confirmation-title">${activeExam.mode === "full" ? "Submit exam?" : "Finish demo?"}</h2>
-          <p class="text-secondary" id="finish-confirmation-message">${activeExam.mode === "full"
+          <h2 class="h5 fw-bold" id="finish-confirmation-title">${activeExam.mode !== "demo" ? "Submit exam?" : "Finish demo?"}</h2>
+          <p class="text-secondary" id="finish-confirmation-message">${activeExam.mode !== "demo"
             ? "Submit this exam now? You cannot return to it after submission."
             : "Finish this demo attempt?"}</p>
           <div class="d-flex justify-content-end gap-2">
             <button class="btn btn-outline-secondary" id="cancel-finish" type="button" autofocus>${icon("arrow-left")} Keep practicing</button>
-            <button class="btn btn-danger" id="confirm-finish" type="button">${icon("file-check-2")} ${activeExam.mode === "full" ? "Submit exam" : "Finish demo"}</button>
+            <button class="btn btn-danger" id="confirm-finish" type="button">${icon("file-check-2")} ${activeExam.mode !== "demo" ? "Submit exam" : "Finish demo"}</button>
           </div>
         </div>
       </dialog>
@@ -259,7 +241,7 @@ export async function mountExamRunner(root) {
           throw new Error("The active exam changed before it could be submitted.");
         }
         exam = savedExam;
-        const finishReason = exam.mode === "full" && Date.now() >= exam.expiresAt ? "time_expired" : reason;
+        const finishReason = exam.mode !== "demo" && Date.now() >= exam.expiresAt ? "time_expired" : reason;
         const result = createResult(exam, finishReason);
         await completeActiveExam(exam.id, result);
         document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -284,7 +266,7 @@ export async function mountExamRunner(root) {
         finishPromise = null;
         showToast(error instanceof Error ? error.message : "Could not submit the exam.");
         finishButton.disabled = false;
-        if (exam.mode === "full") {
+        if (exam.mode !== "demo") {
           timerInterval = window.setInterval(updateTimer, 1000);
         }
       }
@@ -319,7 +301,7 @@ export async function mountExamRunner(root) {
         showToast(error instanceof Error ? error.message : "Could not clear the answer.");
       }
     });
-    finishButton.innerHTML = `${icon("file-check-2")} ${exam.mode === "full" ? "Submit exam" : "Finish demo"}`;
+    finishButton.innerHTML = `${icon("file-check-2")} ${exam.mode !== "demo" ? "Submit exam" : "Finish demo"}`;
     const finishConfirmation = content.querySelector("#finish-confirmation");
     finishButton.addEventListener("click", () => finishConfirmation.showModal());
     content.querySelector("#cancel-finish").addEventListener("click", () => finishConfirmation.close());
@@ -401,7 +383,7 @@ export async function mountExamRunner(root) {
     const onVisibilityChange = () => {
       if (exam.mode === "demo" && document.visibilityState === "hidden") {
         recordDetectedExit();
-      } else if (exam.mode === "full" && document.visibilityState === "visible") {
+      } else if (exam.mode !== "demo" && document.visibilityState === "visible") {
         updateTimer();
       }
     };
@@ -409,14 +391,14 @@ export async function mountExamRunner(root) {
       if (exam.mode === "demo") recordDetectedExit();
     };
     const onPageShow = () => {
-      if (exam.mode === "full") updateTimer();
+      if (exam.mode !== "demo") updateTimer();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
 
     renderQuestion();
-    if (exam.mode === "full") {
+    if (exam.mode !== "demo") {
       timerInterval = window.setInterval(updateTimer, 1000);
     }
     updateTimer();
@@ -467,7 +449,7 @@ export async function mountExamResult(root, resultId) {
     const reason = result.finishReason === "left_screen"
       ? "This attempt was submitted when the app was left or hidden."
       : result.finishReason === "time_expired"
-        ? "The two-hour time limit ended."
+        ? "The time limit ended."
         : "Your attempt was submitted.";
     const subjectScores = Object.values(result.subjectScores)
       .map((subject) => `<li class="list-group-item d-flex justify-content-between"><span>${escapeHtml(subject.name)}</span><strong>${subject.score} / ${subject.total}</strong></li>`)
@@ -500,7 +482,7 @@ export async function mountExamResult(root, resultId) {
     content.innerHTML = `
       <div class="card border-0 shadow-sm">
         <div class="card-body p-4 p-md-5">
-          <p class="eyebrow">${result.mode === "full" ? "Full mock result" : "Free demo result"}</p>
+          <p class="eyebrow">${result.mode === "full" ? "Full mock result" : result.mode === "practice" ? "AI subject practice result" : "Free demo result"}</p>
           <h1 class="h2 fw-bold">${result.score} / ${result.questions.length}</h1>
           <p class="text-secondary">${Math.round((result.score / result.questions.length) * 100)}% correct · ${escapeHtml(reason)}</p>
           <h2 class="h5 fw-bold mt-4">Subject breakdown</h2>
@@ -511,6 +493,7 @@ export async function mountExamResult(root, resultId) {
           </details>
           <div class="d-flex flex-wrap gap-2 mt-4">
             ${result.mode === "demo" ? `<a class="btn btn-outline-success" href="#/mock">${icon("arrow-left")} Back to mock</a>` : ""}
+            ${result.mode === "practice" ? `<a class="btn btn-outline-success" href="#/practice">${icon("arrow-left")} Back to practice</a>` : ""}
             <a class="btn btn-primary" href="#/dashboard">${icon("layout-dashboard")} Back to dashboard</a>
           </div>
         </div>

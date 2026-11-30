@@ -2,6 +2,7 @@ import { apiGet, apiRequest, ApiError, getApiBaseUrl } from "../api.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
 import Choices from "../vendor/choices.js";
+import { mountPracticeCbt } from "./practiceCbt.js";
 
 function wrapText(ctx, text, width) {
   const lines = [];
@@ -96,11 +97,12 @@ export async function mountPractice(root, navigate) {
       <div id="practice-loading" role="status">Loading practice and AI tutor…</div>
       <div id="practice-content" hidden>
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
-          <div><h1 class="h2 fw-bold">Learn with your AI tutor</h1>
-            <p class="text-secondary mb-2">Choose a syllabus topic to create a lesson.</p>
+          <div><h1 class="h2 fw-bold">Practice and AI tutor</h1>
+            <p class="text-secondary mb-2">Take a subject CBT or choose a syllabus topic to create a lesson.</p>
             <a class="btn btn-outline-success btn-sm" href="#/saved/slides">${icon("book-open")} Saved slides</a></div>
           <div class="card border-0 shadow-sm d-none d-lg-block"><div class="card-body py-2 px-3"><span class="small text-secondary">AI credits</span><strong class="d-block" id="credit-balance">Loading…</strong></div></div>
         </div>
+        <div id="practice-cbt"></div>
         <div class="row g-3">
           <div class="col-lg-4">
             <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
@@ -202,6 +204,7 @@ export async function mountPractice(root, navigate) {
   let voiceBusy = false;
   let subjectChoices;
   let topicChoices;
+  let disposeCbt;
   let mounted = true;
   let explanationLoadGeneration = 0;
   const pendingExplanations = new Map();
@@ -331,6 +334,7 @@ export async function mountPractice(root, navigate) {
 
   try {
     [catalog] = await Promise.all([apiGet("/api/tutor/catalog"), refreshCredits()]);
+    disposeCbt = mountPracticeCbt(root.querySelector("#practice-cbt"), catalog, navigate);
     subject.innerHTML = catalog.documents.length
       ? catalog.documents.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)}</option>`).join("")
       : '<option value="">No subjects available</option>';
@@ -489,6 +493,7 @@ export async function mountPractice(root, navigate) {
   }
   return () => {
     mounted = false;
+    disposeCbt?.();
     explanationLoadGeneration++;
     subjectChoices?.destroy();
     topicChoices?.destroy();

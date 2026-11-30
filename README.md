@@ -60,9 +60,25 @@ are rendered as images and exported as a PowerPoint presentation. Diagrams are
 simple text-based concept flows generated with the lesson, not separate
 image-model requests. The server retries once if a diagram has invalid steps.
 
+Apply `goodscores-prep-api/migrations/010_ai_practice.sql` to enable subject
+CBT practice. Students choose one subject and topic, optionally a subtopic,
+20–60 questions, and a 10–60 minute timer. Generation is free but requires an
+AI credit balance of at least 50; no credits are deducted. The timer starts
+when the questions are ready and continues while the student is away. Answers
+and results are saved on the device, and a timed-out attempt is submitted on
+return. AI questions are original, syllabus-informed UTME-style practice, not
+official JAMB questions; accuracy and difficulty cannot be guaranteed. Imported
+syllabus data remains subject to review. Generating questions requires the API
+and a configured OpenAI model. Large sets can take several minutes; web server
+and proxy timeouts must allow a request of up to four minutes.
+
 Set `OPENAI_API_KEY` in the API's private environment file, never in the
-frontend. Optional `OPENAI_LESSON_MODEL`, `OPENAI_VOICE_MODEL`, and
-`OPENAI_VOICE` settings are shown in the API's `.env.example`. The default
+frontend. New lessons and slide explanations default to `gpt-6-luna`;
+`OPENAI_LESSON_MODEL` overrides that default, so update any existing deployment
+override to use `gpt-6-luna`. Shared lessons generated previously remain cached
+and are reused without a new model request. Optional `OPENAI_LESSON_MODEL`,
+`OPENAI_VOICE_MODEL`, and `OPENAI_VOICE` settings are shown in the API's
+`.env.example`. The default
 speech model is scheduled for shutdown on 6 January 2027; replace the speech
 integration with a supported OpenAI speech workflow before then.
 Voiceover audio is stored in MySQL: set the server's `max_allowed_packet` to
@@ -75,7 +91,7 @@ AI credits are separate from paid mock access. A lesson costs 25 credits and
 its voiceover costs 45 credits. Students can expand a slide or ask a question
 about it for 10 credits per response; explanations are saved with the lesson.
 Failures roll back the charge. New student
-accounts receive 100 free welcome credits at registration; existing accounts
+accounts receive 100 free welcome credits after email verification; existing accounts
 and sales-agent accounts are not credited. Students can buy
 500 credits for ₦500, 1,000 for ₦1,000, or 7,000 for ₦5,000. Credits are
 added only after Paystack verification. Credits can also be granted manually
@@ -104,12 +120,17 @@ database tables and a mocked provider (no OpenAI calls):
 
 ```powershell
 php .\goodscores-prep-api\tests\registration-credits-test.php
+php .\goodscores-prep-api\tests\email-auth-test.php
+php .\goodscores-prep-api\tests\brevo-config-test.php
 foreach ($case in @('success','replay','insufficient','failure','unconfigured','voice','voice-failure','voice-replay','voice-too-large')) {
   php .\goodscores-prep-api\tests\ai-tutor-test.php $case
 }
 php -n .\goodscores-prep-api\tests\openai-diagram-test.php
 php .\goodscores-prep-api\tests\lesson-explanations-test.php
 php .\goodscores-prep-api\tests\shared-lessons-test.php
+php .\goodscores-prep-api\tests\ai-practice-test.php
+php .\goodscores-prep-api\tests\ai-practice-response-test.php
+node --experimental-vm-modules --test .\goodscores-prep\tests\practice-cbt.test.mjs .\goodscores-prep\tests\email-auth.test.mjs
 ```
 
 ## Local development
@@ -137,7 +158,7 @@ hosts. The local API health endpoint is
 `http://localhost/goodscores-prep-api/public/api/health`; it confirms database
 connectivity. Authentication uses HttpOnly session cookies and CSRF tokens.
 Student sign-ins persist across browser restarts and renew for one year when
-used. Signing out, clearing browser data, a password change on another device,
+used. Signing out, clearing browser data, a signed-in password change on another device,
 or one year of inactivity requires signing in again. Deployments must keep
 the API's session files on persistent storage shared by all API instances.
 Set `SESSION_SAVE_PATH` to a writable private directory outside the web root;
@@ -154,6 +175,8 @@ state remain on their respective pages.
 Current API routes include:
 
 - `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`
+- `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`
+- `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`
 - `POST /api/agent/register`
 - `GET /api/auth/me`, `GET /api/csrf-token`
 - `GET /api/catalog/subjects`, `PUT /api/onboarding/subjects`
@@ -170,6 +193,33 @@ site where possible so secure session cookies work reliably.
 New student and agent passwords must have at least 6 characters, including an
 ASCII digit and a punctuation or symbol character; the server limits them to
 1024 UTF-8 bytes. Existing passwords remain valid for sign-in.
+
+## Email verification and password recovery
+
+Apply `goodscores-prep-api/migrations/011_email_auth.sql` before deploying the
+updated API. The migration marks accounts already present as verified. New
+student and agent accounts cannot sign in until email verification; agent
+referral codes are inactive and student welcome credits are not granted until
+verification. Verification requires the registration password and a single-use
+link valid for 24 hours. If delivery fails after the account was saved, use
+Resend verification. The resend option is shown after registration or when a
+sign-in attempt reports that verification is still required. Recovery and
+verification links return users to their respective student or agent portal.
+
+Configure `BREVO_API_KEY`, a Brevo-verified `BREVO_SENDER_EMAIL`, and the
+absolute frontend URL `FRONTEND_APP_URL` in the server-only environment.
+For local development the URL can be `http://localhost/goodscores-prep/`;
+production requires HTTPS. Do not put keys in frontend configuration.
+Without these settings, new registration and recovery email requests fail
+explicitly. Brevo accepting an email does not guarantee delivery.
+
+Forgot password sends a single-use reset link valid for one hour. Resetting an
+unverified account also verifies it. For privacy, reset and resend requests
+return the same response for eligible and ineligible addresses; an ineligible
+address receives a neutral notice without a link. Requests are rate-limited.
+As requested, password resets **do not sign out existing sessions**; someone
+already signed in retains access. In contrast, the signed-in Change password
+feature continues to sign out other sessions.
 
 ## Payments and sales referrals
 
@@ -248,7 +298,8 @@ prevents the server from displaying previously issued codes again.
 
 Agents register through the separate `#/agent/register` flow and sign in at
 `#/agent/login`. Registration creates a dedicated agent account and assigns a
-unique referral code; the agent dashboard displays its shareable link. Agent
+unique referral code; email verification activates it, and the agent dashboard
+displays its shareable link. Agent
 accounts are separate from student accounts, and the same email cannot be used
 for both. Sign out before registering or signing into a different account. The
 student and agent portals have role-specific navigation; direct navigation to
@@ -309,7 +360,7 @@ browser devices, contact support, and change their password while signed in.
 Changing a password signs out other sessions on their next online API request.
 Five incorrect current-password attempts temporarily block password changes
 for 15 minutes.
-Forgotten-password email recovery is not provided.
+Forgotten-password recovery is available for both students and agents.
 
 The support page links to support@goodscores.com.ng and WhatsApp
 +234 704 118 4519. Feedback is sent to that email via Brevo's transactional
@@ -340,20 +391,19 @@ may already have discarded unsupported URLs.
 
 The timed runner starts only when the user starts a prepared mock. It lasts two
 hours, saves answers and results on the device, and includes a four-operation
-calculator. Exam screens require the installed PWA to be open in standalone
-mode. In-app navigation is locked during an attempt. A full mock can be
+calculator. Mock and demo exams can be taken in the browser or installed PWA.
+In-app navigation is locked during an attempt. A full mock can be
 resumed after leaving the app, but its two-hour deadline continues to run.
 If the browser suspends or closes the app at time-up, the attempt is submitted
 when the app resumes; answers cannot be saved after the deadline. The deadline
 is device-local and depends on the device clock. Untimed demos retain their
 existing automatic submission when the app is left or hidden.
 
-On supported Windows Chrome or Edge installations, the preparation screen can
-request that the installed app open via a `web+goodscores` protocol link.
-The browser or operating system may ask permission, show an app picker, or not
-support the link. If it does not open, use the app icon instead; an existing
-installation may need to update or be reinstalled to register the handler.
-The link opens preparation and does not start an exam automatically.
+The Mock page lists the five most recent full mocks saved on this device.
+With an active subscription, Retake mock starts a new two-hour attempt using
+the same saved questions without fetching them again. Account and device
+authorization still require the API. Results saved only on another device
+cannot be retaken here.
 
 Signed-in users with saved subjects who have never subscribed can start a free
 demo from the Mock page. Users with an active or expired subscription cannot

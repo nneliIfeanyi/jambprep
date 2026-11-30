@@ -18,9 +18,9 @@ export function renderAuth(mode) {
     ? "Become a sales agent"
     : isStudentRegister ? "Create your account" : isAgentLogin ? "Agent sign in" : "Welcome back";
   const intro = isAgentRegister
-    ? "Create a separate agent account. Your unique referral code and link are generated as soon as you register."
+    ? "Create a separate agent account. Verify your email before signing in to access your referral code."
     : isStudentRegister
-      ? "Create an account to save your subject combination and mock results, and receive 100 free AI credits."
+      ? "Create an account to save your subject combination and mock results, and receive 100 free AI credits after verifying your email."
       : isAgentLogin
         ? "Sign in to manage your referral performance."
         : "Sign in to continue your preparation.";
@@ -63,6 +63,10 @@ export function renderAuth(mode) {
                 </div>
                 <button class="btn btn-primary btn-lg w-100" id="submit-auth" type="submit">${icon(isRegister ? "user-plus" : "log-in")} ${isAgentRegister ? "Register as an agent" : isStudentRegister ? "Create account" : isAgentLogin ? "Sign in as an agent" : "Sign in"}</button>
               </form>
+              ${!isRegister ? `<p class="small text-center mt-3 mb-0"><a href="#/forgot-password?account=${isAgentLogin ? "agent" : "student"}">Forgot password?</a></p>` : ""}
+              <p id="verification-recovery" class="small text-center mt-3 mb-0" hidden>
+                <a href="#/resend-verification?account=${isAgentRegister || isAgentLogin ? "agent" : "student"}">Resend verification</a>
+              </p>
               <p class="text-center small text-secondary mt-4 mb-0">
                 ${isAgentRegister
                   ? 'Already have a separate agent account? <a href="#/agent/login">Sign in</a>'
@@ -85,6 +89,7 @@ export function mountAuth(root, mode, navigate) {
   const submit = root.querySelector("#submit-auth");
   const password = root.querySelector("#password");
   const passwordToggle = root.querySelector("#toggle-password");
+  const recovery = root.querySelector("#verification-recovery");
   const isStudentRegister = mode === "register";
   const isAgentRegister = mode === "agent-register";
   const isAgentLogin = mode === "agent-login";
@@ -103,6 +108,7 @@ export function mountAuth(root, mode, navigate) {
       : "Use at least 6 characters, including a number and a special character (maximum 1024 bytes).");
   };
   password.addEventListener("input", validatePassword);
+  root.querySelector("#email").addEventListener("input", () => { recovery.hidden = true; });
 
   passwordToggle.addEventListener("click", () => {
     const showPassword = password.type === "password";
@@ -119,6 +125,7 @@ export function mountAuth(root, mode, navigate) {
       return;
     }
     submit.disabled = true;
+    recovery.hidden = true;
     submit.textContent = isRegister ? "Creating account…" : "Signing in…";
 
     const formData = new FormData(form);
@@ -141,16 +148,30 @@ export function mountAuth(root, mode, navigate) {
         ? "/api/agent/register"
         : isLogin ? "/api/auth/login" : "/api/auth/register";
       const result = await apiRequest(endpoint, { method: "POST", body });
-      showToast(isRegister ? "Your account has been created." : "Signed in successfully.", "success");
+      if (isRegister) {
+        if (result?.verificationRequired !== true) throw new Error("The registration response was invalid.");
+        root.querySelector(".auth-card .card-body").innerHTML = `
+          <p class="eyebrow">Almost there</p>
+          <h1 class="h2 fw-bold">Check your email</h1>
+          <p class="text-secondary">Open the verification link and enter your registration password to complete your account.</p>
+          <a class="btn btn-outline-success" href="#/resend-verification?account=${isAgentRegister ? "agent" : "student"}">Resend verification</a>
+          <a class="btn btn-link" href="${isAgentRegister ? "#/agent/login" : "#/login"}">Back to sign in</a>`;
+        return;
+      }
+      if (!result?.user) throw new Error("The sign-in response was invalid.");
+      showToast("Signed in successfully.", "success");
       const callbackReference = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("paymentReference");
-      if (!isAgentLogin && !isRegister && callbackReference) {
+      if (!isAgentLogin && callbackReference) {
         navigate(`/payment/return?reference=${encodeURIComponent(callbackReference)}`);
-      } else if (isAgentRegister || result.user.role === "agent" || result.user.salesAgent) {
+      } else if (result.user.role === "agent" || result.user.salesAgent) {
         navigate("/agent");
       } else {
-        navigate(isStudentRegister || !result.user.hasSubjects ? "/onboarding" : "/dashboard");
+        navigate(!result.user.hasSubjects ? "/onboarding" : "/dashboard");
       }
     } catch (error) {
+      if (error?.code === "verification_required") {
+        recovery.hidden = false;
+      }
       showToast(error instanceof Error ? error.message : "The request could not be completed.");
     } finally {
       submit.disabled = false;

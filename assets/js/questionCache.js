@@ -15,6 +15,10 @@ function isValidFullMockCount(questions) {
     && questions.length <= FULL_MOCK_TARGET;
 }
 
+function isValidPracticeCount(questions) {
+  return Array.isArray(questions) && questions.length >= 20 && questions.length <= 60;
+}
+
 function openDatabase() {
   if (!("indexedDB" in window)) {
     throw new Error("This browser does not support local question storage.");
@@ -173,13 +177,14 @@ export async function getActiveExam() {
   if (record.userId && record.userId !== getStoredUserId()) {
     throw new Error("The active exam belongs to a different account. Sign in to that account to resume it.");
   }
-  const validCount = record.mode === "full"
-    ? isValidFullMockCount(record.questions)
-    : Array.isArray(record.questions) && record.questions.length > 0 && record.questions.length <= 7;
+  const validCount = record.mode === "full" ? isValidFullMockCount(record.questions)
+    : record.mode === "practice" ? isValidPracticeCount(record.questions)
+      : Array.isArray(record.questions) && record.questions.length > 0 && record.questions.length <= 7;
   if (record.version !== 1 || typeof record.id !== "string"
-    || !["full", "demo"].includes(record.mode) || !validCount
-    || !Number.isInteger(record.year) || !Number.isSafeInteger(record.startedAt)
-    || (record.mode === "full" && (!Number.isSafeInteger(record.expiresAt) || record.expiresAt <= record.startedAt))
+    || !["full", "demo", "practice"].includes(record.mode) || !validCount
+    || (record.mode === "practice" ? record.year !== null : !Number.isInteger(record.year)) || !Number.isSafeInteger(record.startedAt)
+    || (record.mode !== "demo" && (!Number.isSafeInteger(record.expiresAt) || record.expiresAt <= record.startedAt))
+    || (record.mode === "practice" && (record.expiresAt - record.startedAt < 10 * 60000 || record.expiresAt - record.startedAt > 60 * 60000))
     || (record.mode === "demo" && record.expiresAt !== null)
     || !Array.isArray(record.questions)
     || record.questions.some((question) => !isValidExamQuestion(question))
@@ -190,11 +195,13 @@ export async function getActiveExam() {
   return record;
 }
 
-export async function createActiveExam({ mode, year, questions }) {
+export async function createActiveExam({ mode, year = null, questions, durationMinutes }) {
   const validCount = mode === "full"
     ? isValidFullMockCount(questions)
-    : mode === "demo" && Array.isArray(questions) && questions.length > 0 && questions.length <= 7;
-  if (!["full", "demo"].includes(mode) || !Number.isInteger(year) || !validCount
+    : mode === "practice" ? isValidPracticeCount(questions)
+      : mode === "demo" && Array.isArray(questions) && questions.length > 0 && questions.length <= 7;
+  if (!["full", "demo", "practice"].includes(mode)
+    || (mode === "practice" ? year !== null || !Number.isInteger(durationMinutes) || durationMinutes < 10 || durationMinutes > 60 : !Number.isInteger(year)) || !validCount
     || !Array.isArray(questions) || questions.some((question) => !isValidExamQuestion(question))
     || new Set(questions.map((question) => question.id)).size !== questions.length) {
     throw new Error("This exam does not contain a valid set of unique questions.");
@@ -215,7 +222,8 @@ export async function createActiveExam({ mode, year, questions }) {
     questions,
     answers: {},
     startedAt,
-    expiresAt: mode === "full" ? startedAt + 2 * 60 * 60 * 1000 : null
+    expiresAt: mode === "full" ? startedAt + 2 * 60 * 60 * 1000
+      : mode === "practice" ? startedAt + durationMinutes * 60 * 1000 : null
   };
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
@@ -330,7 +338,7 @@ export async function getExamResult(examId) {
   }
   if (record.version !== 1 || record.id !== examId || !Array.isArray(record.questions)
     || record.questions.length < 1
-    || !["full", "demo"].includes(record.mode)
+    || !["full", "demo", "practice"].includes(record.mode)
     || record.questions.some((question) => !isValidExamQuestion(question))
     || new Set(record.questions.map((question) => question.id)).size !== record.questions.length
     || !isValidAnswerMap(record.answers, record.questions)

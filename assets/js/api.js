@@ -19,10 +19,11 @@ let authNavigation = {
 };
 
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -171,7 +172,7 @@ async function send(path, { method = "GET", body, csrf = false } = {}) {
       csrfToken = null;
       updateAuthNavigation(null);
     }
-    throw new ApiError(payload.message || `The API request failed (${response.status}).`, response.status);
+    throw new ApiError(payload.message || `The API request failed (${response.status}).`, response.status, payload.code);
   }
 
   if (path === "/api/auth/me") {
@@ -180,7 +181,7 @@ async function send(path, { method = "GET", body, csrf = false } = {}) {
     }
     cachedAuthProfile = payload.data;
     updateAuthNavigation(payload.data?.user ?? null);
-  } else if (["/api/auth/login", "/api/auth/register", "/api/agent/register"].includes(path)) {
+  } else if (path === "/api/auth/login") {
     cachedAuthProfile = null;
     updateAuthNavigation(payload.data?.user ?? null);
     window.dispatchEvent(new Event("goodscores:signin"));

@@ -11,16 +11,6 @@ import {
   saveAvailableYears,
   savePreparedMock
 } from "../questionCache.js";
-import {
-  canPromptPwaInstall,
-  clearPwaInstallationConfirmation,
-  confirmPwaInstallation,
-  hasPwaInstallationConfirmation,
-  isInstalledPwa,
-  openInstalledPwa,
-  onPwaInstallStateChange,
-  promptPwaInstall
-} from "../pwa.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 
 const QUESTION_TARGETS = { english: 60, default: 40 };
@@ -148,14 +138,6 @@ export async function mountMockPreparation(root, navigate) {
             <button class="btn btn-success mt-3" id="start-full-mock" type="button" disabled>${icon("circle-play")} Start 2-hour exam</button>
           </div>
 
-          <div class="alert alert-info" role="note">
-            Exam screens require the installed app. You can leave and return, but the timer keeps running. If time expires while the app is closed, the attempt is submitted when you return.
-            <button class="btn btn-outline-success btn-sm ms-2" id="install-mock-app" type="button">${icon("download")} Install app</button>
-            <button class="btn btn-link btn-sm" id="confirm-mock-app-installed" type="button">I’ve already installed it</button>
-            <button class="btn btn-link btn-sm" id="reset-mock-app-installed" type="button" hidden>Show install help</button>
-            <span class="small d-block mt-2" id="mock-pwa-status" role="status" aria-live="polite"></span>
-          </div>
-
           <a class="btn btn-outline-secondary mt-4" href="#/dashboard">${icon("arrow-left")} Back to dashboard</a>
         </div>
       </div>
@@ -165,10 +147,6 @@ export async function mountMockPreparation(root, navigate) {
     const prepareButton = content.querySelector("#prepare-full-mock");
     const startButton = content.querySelector("#start-full-mock");
     const resumeButton = content.querySelector("#resume-active-mock");
-    const installButton = content.querySelector("#install-mock-app");
-    const confirmInstallButton = content.querySelector("#confirm-mock-app-installed");
-    const resetInstallButton = content.querySelector("#reset-mock-app-installed");
-    const pwaStatus = content.querySelector("#mock-pwa-status");
     const subjectList = content.querySelector("#subject-cache-list");
     const yearStep = content.querySelector("#mock-year-step");
     const cacheStep = content.querySelector("#mock-cache-step");
@@ -177,85 +155,15 @@ export async function mountMockPreparation(root, navigate) {
     let ready = false;
     const completedSubjects = new Set();
 
-    const updateInstallState = () => {
-      const standalone = isInstalledPwa();
-      const installed = hasPwaInstallationConfirmation();
-      pwaStatus.textContent = standalone
-        ? "Installed app detected. You can start the exam here."
-        : installed
-          ? "Installation recorded. Open GoodScores Prep from its app icon to start the exam."
-          : "Install the app, then reopen it from its app icon. On iPhone or iPad, use Share > Add to Home Screen.";
-      installButton.hidden = installed;
-      confirmInstallButton.hidden = installed;
-      resetInstallButton.hidden = !installed || standalone;
-      const startLabel = standalone
-        ? "Start 2-hour exam"
-        : installed ? "Open installed app to start" : "Install app to start exam";
-      startButton.innerHTML = `${icon(standalone || installed ? "circle-play" : "download")} ${startLabel}`;
-    };
-    updateInstallState();
-    const unsubscribePwa = onPwaInstallStateChange(updateInstallState);
-    window.addEventListener("hashchange", unsubscribePwa, { once: true });
-
-    confirmInstallButton.addEventListener("click", () => {
-      try {
-        confirmPwaInstallation();
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : "Could not save the installation confirmation.");
-      }
-    });
-    resetInstallButton.addEventListener("click", () => {
-      try {
-        clearPwaInstallationConfirmation();
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : "Could not reset the installation status.");
-      }
-    });
-
-    installButton.addEventListener("click", async () => {
-      if (!canPromptPwaInstall()) {
-        pwaStatus.textContent = "Use your browser’s Install app or Add to Home Screen option, then reopen GoodScores Prep from its app icon.";
-        return;
-      }
-      try {
-        const outcome = await promptPwaInstall();
-        if (outcome === "accepted") {
-          confirmPwaInstallation();
-          pwaStatus.textContent = "Installation accepted. Reopen GoodScores Prep from its app icon before starting the exam.";
-        } else {
-          pwaStatus.textContent = "Installation was dismissed. Install the app before starting the exam.";
-        }
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : "Could not open the installation prompt.");
-      }
-    });
-
     let preparing = false;
     const existingExam = await getActiveExam();
     resumeButton.hidden = !existingExam;
     resumeButton.addEventListener("click", () => {
-      if (!isInstalledPwa()) {
-        showToast("Install and open GoodScores Prep as an app before resuming the exam.");
-        return;
-      }
       window.GOODSCORES_EXAM_LOCKED = true;
       navigate("/mock/exam");
     });
 
     startButton.addEventListener("click", async () => {
-      if (!isInstalledPwa()) {
-        if (hasPwaInstallationConfirmation()) {
-          pwaStatus.textContent = "If the app does not open, launch GoodScores Prep from its app icon. Your browser may ask for permission.";
-          try {
-            openInstalledPwa("mock");
-          } catch (error) {
-            showToast(error instanceof Error ? error.message : "Could not open the installed app.");
-          }
-        } else {
-          showToast("Install and open GoodScores Prep as an app before starting the exam.");
-        }
-        return;
-      }
       if (!hasActiveAccess(profile.user.accessExpiresAt)) {
         navigate("/dashboard");
         return;
