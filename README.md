@@ -200,6 +200,9 @@ Increment `CACHE_NAME` in `sw.js` with each frontend deployment. Clients running
 an older version without this update handler may need one normal navigation or
 app restart before automatic updates take effect.
 
+AI generation displays elapsed time and a time-based estimated percentage. This
+is not actual provider progress and stays below 100% while the request is pending.
+
 Current API routes include:
 
 - `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`

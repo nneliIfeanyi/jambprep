@@ -1,6 +1,7 @@
 import { apiGet, apiRequest, ApiError, getApiBaseUrl } from "../api.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
+import { startGenerationProgress } from "../generationProgress.js";
 import Choices from "../vendor/choices.js";
 import { mountPracticeCbt } from "./practiceCbt.js";
 
@@ -106,26 +107,23 @@ export async function mountPractice(root, navigate) {
           Syllabus subjects and topics are not available right now. Please contact support.
         </div>
         <div id="practice-cbt"></div>
-        <details class="card border-0 shadow-sm practice-section" open>
+        <details class="card border-0 shadow-sm practice-section" id="lesson-section">
         <summary class="practice-section-toggle"><span class="h5 fw-bold mb-0">Create a lesson</span></summary>
-        <div class="card-body px-4 pb-4 pt-0">
+        <div class="card-body px-2 px-sm-4 pb-3 pb-sm-4 pt-0">
         <div class="row g-3">
           <div class="col-lg-4">
-            <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
+            <section class="card border-0 shadow-sm mb-3"><div class="card-body p-2 p-sm-4">
               <form id="lesson-form">
                 <label class="form-label" id="subject-label" for="practice-subject">Subject</label><select class="form-select" id="practice-subject" required></select>
                 <label class="form-label" id="topic-label" for="practice-topic">Syllabus topic</label><select class="form-select" id="practice-topic" required></select>
                 <button class="btn btn-primary w-100" type="submit">Generate lesson · 25 credits</button>
               </form>
-              <div id="lesson-generation-status" class="ai-generation-status mt-3" role="status" hidden>
-                <span class="ai-generation-spinner" aria-hidden="true"></span>
-                <span>Creating your lesson. Please keep this page open.</span>
-              </div>
+              <div id="lesson-generation-status" class="ai-generation-status mt-3" role="status" hidden></div>
               <p class="small text-secondary mt-3 mb-0">AI can make mistakes; check facts against your syllabus and textbooks.</p>
             </div></section>
           </div>
           <div class="col-lg-8">
-            <section class="card border-0 shadow-sm"><div class="card-body p-4">
+            <section class="card border-0 shadow-sm"><div class="card-body p-2 p-sm-4">
               <div id="lesson-empty" class="text-secondary">Your lesson slides will appear here.</div>
               <div id="lesson-view" hidden>
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -133,6 +131,7 @@ export async function mountPractice(root, navigate) {
                   <button class="btn btn-outline-success" id="save-slides" type="button">Save slides</button>
                 </div>
                 <canvas id="lesson-slide" class="practice-slide" role="img"></canvas>
+                <div id="lesson-slide-mobile" class="practice-slide-mobile"></div>
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
                   <button class="btn btn-outline-success" id="slide-prev" type="button">Previous</button>
                   <span id="slide-position" role="status"></span>
@@ -152,6 +151,7 @@ export async function mountPractice(root, navigate) {
                     <button class="btn btn-outline-success btn-sm mt-2" id="ask-clarification" type="submit" disabled>Ask AI · 10 credits</button>
                   </form>
                   <p id="clarification-status" class="small text-secondary mt-2 mb-0" role="status"></p>
+                  <div id="clarification-generation-status" class="ai-generation-status mt-2" role="status" hidden></div>
                   <button class="btn btn-link btn-sm px-0" id="retry-explanations" type="button" hidden>Retry loading explanations</button>
                   <div id="clarification-results" aria-live="polite"></div>
                 </section>
@@ -160,20 +160,17 @@ export async function mountPractice(root, navigate) {
                   <button class="btn btn-outline-success" id="generate-voice" type="button">Generate voiceover · 45 credits</button>
                   <button class="btn btn-outline-secondary" id="save-audio" type="button" hidden>Save audio</button>
                 </div>
-                <div id="voice-generation-status" class="ai-generation-status mt-3" role="status" hidden>
-                  <span class="ai-generation-spinner" aria-hidden="true"></span>
-                  <span>Creating your voiceover. Please keep this page open.</span>
-                </div>
+                <div id="voice-generation-status" class="ai-generation-status mt-3" role="status" hidden></div>
                 <div id="voice-player" class="mt-3" hidden>
                   <p class="small text-secondary mb-2">This voice is AI-generated.</p>
                   <audio controls preload="none" class="w-100"></audio>
                   <a class="btn btn-outline-secondary btn-sm mt-2" download="goodscores-lesson.mp3">Download voiceover</a>
                 </div>
-                </div></details>
               </div>
             </div></section>
           </div>
         </div>
+        </div></details>
       </div>
     </section>`;
 
@@ -184,6 +181,7 @@ export async function mountPractice(root, navigate) {
   const form = root.querySelector("#lesson-form");
   const lessonView = root.querySelector("#lesson-view");
   const canvas = root.querySelector("#lesson-slide");
+  const mobileSlide = root.querySelector("#lesson-slide-mobile");
   const prev = root.querySelector("#slide-prev");
   const next = root.querySelector("#slide-next");
   const voice = root.querySelector("#generate-voice");
@@ -195,6 +193,7 @@ export async function mountPractice(root, navigate) {
   const clarificationQuestion = root.querySelector("#clarification-question");
   const ask = root.querySelector("#ask-clarification");
   const clarificationStatus = root.querySelector("#clarification-status");
+  const clarificationProgress = root.querySelector("#clarification-generation-status");
   const clarificationResults = root.querySelector("#clarification-results");
   const retryExplanations = root.querySelector("#retry-explanations");
   let catalog;
@@ -211,6 +210,9 @@ export async function mountPractice(root, navigate) {
   let subjectChoices;
   let topicChoices;
   let disposeCbt;
+  let stopLessonProgress;
+  let stopVoiceProgress;
+  let stopClarificationProgress;
   let mounted = true;
   let explanationLoadGeneration = 0;
   const pendingExplanations = new Map();
@@ -224,10 +226,18 @@ export async function mountPractice(root, navigate) {
     root.querySelector("#credit-balance").textContent = `${data.balance} credits`;
   }
   function showSlide() {
-    drawSlide(canvas, lesson.slides[index], index + 1, lesson.slides.length);
-    canvas.setAttribute("aria-label", `${lesson.slides[index].title}: ${lesson.slides[index].points.join(". ")}${lesson.slides[index].diagram.steps.length ? `. Diagram: ${lesson.slides[index].diagram.steps.join(", then ")}` : ""}`);
+    const slide = lesson.slides[index];
+    drawSlide(canvas, slide, index + 1, lesson.slides.length);
+    canvas.setAttribute("aria-label", `${slide.title}: ${slide.points.join(". ")}${slide.diagram.steps.length ? `. Diagram: ${slide.diagram.steps.join(", then ")}` : ""}`);
+    mobileSlide.innerHTML = `
+      <h3>${escapeHtml(slide.title)}</h3>
+      <ul>${slide.points.map((point) => `<li>${escapeHtml(point)}</li>`).join("")}</ul>
+      ${slide.diagram.steps.length > 1 ? `<div class="practice-slide-diagram">
+        <h4>${escapeHtml(slide.diagram.caption || "How it works")}</h4>
+        <ol>${slide.diagram.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
+      </div>` : ""}`;
     root.querySelector("#slide-position").textContent = `Slide ${index + 1} of ${lesson.slides.length}`;
-    root.querySelector("#slide-notes").textContent = lesson.slides[index].narration;
+    root.querySelector("#slide-notes").textContent = slide.narration;
     prev.disabled = explanationBusy || index === 0;
     next.disabled = explanationBusy || index === lesson.slides.length - 1;
     clarificationResults.replaceChildren();
@@ -318,8 +328,8 @@ export async function mountPractice(root, navigate) {
     for (const kind of ["slides", "audio"]) {
       const button = root.querySelector(`#save-${kind}`);
       const saved = getSavedItems(kind).some((item) => item.key === String(lesson.id));
-      button.textContent = saved ? `Remove saved ${kind}` : `Save ${kind}`;
-      button.setAttribute("aria-pressed", String(saved));
+      button.textContent = saved ? `Saved ${kind}` : `Save ${kind}`;
+      button.disabled = saved;
       if (kind === "audio") button.hidden = !lesson.hasAudio;
     }
   }
@@ -373,7 +383,7 @@ export async function mountPractice(root, navigate) {
       lessonBusy = true;
       updateExplanationControls();
       button.textContent = "Generating lesson…";
-      lessonStatus.hidden = false;
+      stopLessonProgress = startGenerationProgress(lessonStatus, "Creating your lesson. Please keep this page open.", 60);
       try {
         pendingLesson ??= crypto.randomUUID();
         const data = await apiRequest("/api/tutor/lessons", { method: "POST", body: { topicId: Number(topic.value), requestId: pendingLesson } });
@@ -386,7 +396,8 @@ export async function mountPractice(root, navigate) {
         lessonBusy = false;
         updateExplanationControls();
         button.textContent = "Generate lesson · 25 credits";
-        lessonStatus.hidden = true;
+        stopLessonProgress();
+        stopLessonProgress = null;
       }
     });
     prev.addEventListener("click", () => { index--; showSlide(); });
@@ -400,7 +411,8 @@ export async function mountPractice(root, navigate) {
       const key = JSON.stringify(request);
       if (!pendingExplanations.has(key)) pendingExplanations.set(key, crypto.randomUUID());
       explanationBusy = true;
-      clarificationStatus.textContent = "Creating your explanation…";
+      clarificationStatus.textContent = "";
+      stopClarificationProgress = startGenerationProgress(clarificationProgress, "Creating your explanation…", 30);
       updateExplanationControls();
       let completed = false;
       try {
@@ -426,6 +438,8 @@ export async function mountPractice(root, navigate) {
           : "Could not complete the request. Retry the same request to check its result.";
         report(error);
       } finally {
+        stopClarificationProgress();
+        stopClarificationProgress = null;
         explanationBusy = false;
         updateExplanationControls();
       }
@@ -446,8 +460,13 @@ export async function mountPractice(root, navigate) {
     for (const kind of ["slides", "audio"]) {
       root.querySelector(`#save-${kind}`).addEventListener("click", () => {
         try {
+          if (getSavedItems(kind).some((item) => item.key === String(lesson.id))) {
+            updateSaveButtons();
+            return;
+          }
           toggleSavedItem(kind, { key: String(lesson.id), title: lesson.title });
           updateSaveButtons();
+          showToast(`${kind === "slides" ? "Slides" : "Audio"} saved.`, "success");
         } catch (error) {
           report(error);
         }
@@ -477,7 +496,7 @@ export async function mountPractice(root, navigate) {
       voiceBusy = true;
       updateExplanationControls();
       voice.textContent = "Generating voiceover…";
-      voiceStatus.hidden = false;
+      stopVoiceProgress = startGenerationProgress(voiceStatus, "Creating your voiceover. Please keep this page open.", 60);
       try {
         pendingVoice ??= crypto.randomUUID();
         const data = await apiRequest("/api/tutor/voice", { method: "POST", body: { lessonId: lesson.id, requestId: pendingVoice } });
@@ -489,7 +508,8 @@ export async function mountPractice(root, navigate) {
         voiceBusy = false;
         updateExplanationControls();
         voice.textContent = "Generate voiceover · 45 credits";
-        voiceStatus.hidden = true;
+        stopVoiceProgress();
+        stopVoiceProgress = null;
       }
     });
     const lessonId = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("lesson");
@@ -497,6 +517,7 @@ export async function mountPractice(root, navigate) {
       if (!/^[1-9]\d*$/.test(lessonId)) throw new Error("Invalid lesson identifier.");
       const data = await apiGet(`/api/tutor/lessons/${lessonId}`);
       showLesson(data.lesson);
+      root.querySelector("#lesson-section").open = true;
     }
     loading.hidden = true;
     content.hidden = false;
@@ -506,6 +527,9 @@ export async function mountPractice(root, navigate) {
   }
   return () => {
     mounted = false;
+    stopLessonProgress?.();
+    stopVoiceProgress?.();
+    stopClarificationProgress?.();
     disposeCbt?.();
     explanationLoadGeneration++;
     subjectChoices?.destroy();

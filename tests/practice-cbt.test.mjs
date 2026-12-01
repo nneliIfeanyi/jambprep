@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../assets/js/pages/practiceCbt.js", import.meta.url), "utf8");
 
-async function setup({ activeExam = null, failure = false } = {}) {
+async function setup({ activeExam = null, failure = false, requestGate = null, examGate = null } = {}) {
   const calls = [];
   function element(value = "") {
     let html = "";
@@ -23,7 +23,7 @@ async function setup({ activeExam = null, failure = false } = {}) {
   const controls = {
     "#cbt-subject": element(), "#cbt-topic": element(), "#cbt-subtopic": element(),
     "#cbt-count": element("20"), "#cbt-duration": element("30"),
-    "#cbt-status": element(), "#cbt-retry-subtopics": element()
+    "#cbt-status": element(), "#cbt-retry-subtopics": element(), "#cbt-generation-status": element()
   };
   const submit = element();
   const form = {
@@ -50,15 +50,20 @@ async function setup({ activeExam = null, failure = false } = {}) {
       },
       apiRequest: async (path, options) => {
         calls.push(["request", path, options.body]);
+        if (requestGate) await requestGate;
         if (failure) throw vm.runInContext('new Error("Generation failed.")', context);
         return { questions: Array.from({ length: options.body.questionCount }, (_, id) => ({ id })) };
       }
     },
     "../dom.js": { escapeHtml: String, showToast: (message) => calls.push(["toast", message]) },
     "../questionCache.js": {
-      getActiveExam: async () => activeExam,
+      getActiveExam: async () => { if (examGate) await examGate; return activeExam; },
       createActiveExam: async (exam) => calls.push(["create", exam])
-    }
+    },
+    "../generationProgress.js": { startGenerationProgress: () => {
+      calls.push(["progress-start"]);
+      return () => calls.push(["progress-stop"]);
+    } }
   };
   const module = new vm.SourceTextModule(source, { context });
   await module.link((specifier) => {
@@ -69,13 +74,18 @@ async function setup({ activeExam = null, failure = false } = {}) {
     }, { context });
   });
   await module.evaluate();
-  module.namespace.mountPracticeCbt(root, {
+  const dispose = module.namespace.mountPracticeCbt(root, {
     documents: [{ id: 1, name: "Biology" }],
     topics: [{ id: 2, document_id: 1, section: "Life", title: "Cells" }]
   }, (path) => calls.push(["navigate", path]));
   await new Promise((resolve) => setImmediate(resolve));
-  return { calls, context, controls, form, submit };
+  return { calls, context, controls, form, submit, root, dispose };
 }
+
+test("CBT section starts collapsed", async () => {
+  const { root } = await setup();
+  assert.match(root.innerHTML, /<details class="[^"]*practice-section">/);
+});
 
 test("generates the selected subtopic and starts a 60-question, 10-minute practice", async () => {
   const { calls, context, controls, form } = await setup();
@@ -94,12 +104,15 @@ test("generates the selected subtopic and starts a 60-question, 10-minute practi
   assert.equal(exam.durationMinutes, 10);
   assert.equal(context.window.GOODSCORES_EXAM_LOCKED, true);
   assert(calls.some(([type, path]) => type === "navigate" && path === "/mock/exam"));
+  assert(calls.some(([type]) => type === "progress-start"));
+  assert(calls.some(([type]) => type === "progress-stop"));
 });
 
 test("does not generate questions while another exam is active", async () => {
   const { calls, form } = await setup({ activeExam: { id: "active" } });
   await form.submit({ preventDefault() {} });
   assert(!calls.some(([type]) => type === "request" || type === "create"));
+  assert(!calls.some(([type]) => type === "progress-start"));
   assert(calls.some(([type, path]) => type === "navigate" && path === "/mock/exam"));
 });
 
@@ -109,4 +122,30 @@ test("reports generation failures and allows retry", async () => {
   assert(calls.some(([type, message]) => type === "toast" && message === "Generation failed."));
   assert(!calls.some(([type]) => type === "create"));
   assert.equal(submit.disabled, false);
+  assert(calls.some(([type]) => type === "progress-stop"));
+});
+
+test("stops progress when leaving during generation", async () => {
+  let resolve;
+  const requestGate = new Promise((done) => { resolve = done; });
+  const { calls, form, dispose } = await setup({ requestGate });
+  const request = form.submit({ preventDefault() {} });
+  await new Promise((done) => setImmediate(done));
+  assert(calls.some(([type]) => type === "progress-start"));
+  dispose();
+  assert(calls.some(([type]) => type === "progress-stop"));
+  resolve();
+  await request;
+  assert(!calls.some(([type]) => type === "create"));
+});
+
+test("does not start a request or timer after leaving during the exam check", async () => {
+  let resolve;
+  const examGate = new Promise((done) => { resolve = done; });
+  const { calls, form, dispose } = await setup({ examGate });
+  const request = form.submit({ preventDefault() {} });
+  dispose();
+  resolve();
+  await request;
+  assert(!calls.some(([type]) => type === "progress-start" || type === "request"));
 });

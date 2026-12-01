@@ -1,10 +1,11 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
 import { escapeHtml, showToast } from "../dom.js";
 import { createActiveExam, getActiveExam } from "../questionCache.js";
+import { startGenerationProgress } from "../generationProgress.js";
 
 export function mountPracticeCbt(root, catalog, navigate) {
   root.innerHTML = `
-    <details class="card border-0 shadow-sm mb-4 practice-section" open>
+    <details class="card border-0 shadow-sm mb-4 practice-section">
       <summary class="practice-section-toggle"><span class="h5 fw-bold mb-0">CBT Practise</span></summary>
       <div class="card-body px-4 pb-4 pt-0">
       <p class="text-secondary">Generate original UTME-style questions for one subject and topic. Generation is free while your AI credit balance is at least 50; no credits are deducted.</p>
@@ -20,6 +21,7 @@ export function mountPracticeCbt(root, catalog, navigate) {
         <button class="btn btn-link mt-3" id="cbt-retry-subtopics" type="button" hidden>Retry loading subtopics</button>
         <p class="small text-secondary mt-2 mb-0">The timer starts after generation. You can leave and resume, but the timer keeps running.</p>
         <p id="cbt-status" class="small text-secondary mt-2 mb-0" role="status" aria-live="polite"></p>
+        <div id="cbt-generation-status" class="ai-generation-status mt-2" role="status" hidden></div>
       </form>
     </div></details>`;
   const form = root.querySelector("#cbt-form");
@@ -29,12 +31,14 @@ export function mountPracticeCbt(root, catalog, navigate) {
   const count = root.querySelector("#cbt-count");
   const duration = root.querySelector("#cbt-duration");
   const status = root.querySelector("#cbt-status");
+  const progress = root.querySelector("#cbt-generation-status");
   const submit = form.querySelector('button[type="submit"]');
   const retrySubtopics = root.querySelector("#cbt-retry-subtopics");
   let mounted = true;
   let subtopicGeneration = 0;
   let pendingRequest = null;
   let generating = false;
+  let stopProgress;
 
   const report = (error) => {
     if (error instanceof ApiError && error.status === 401) navigate("/login");
@@ -98,9 +102,10 @@ export function mountPracticeCbt(root, catalog, navigate) {
     }
     generating = true;
     for (const control of form.elements) control.disabled = true;
-    status.textContent = "Generating your questions. Please keep this page open; this may take a few minutes.";
+    status.textContent = "";
     try {
       const activeExam = await getActiveExam();
+      if (!mounted) return;
       if (activeExam) {
         showToast("Resume your active exam before starting another.");
         window.GOODSCORES_EXAM_LOCKED = true;
@@ -108,6 +113,7 @@ export function mountPracticeCbt(root, catalog, navigate) {
         return;
       }
       pendingRequest ??= crypto.randomUUID();
+      stopProgress = startGenerationProgress(progress, "Generating your questions. Please keep this page open; this may take a few minutes.", 60 + questionCount * 2);
       const response = await apiRequest("/api/tutor/practice", {
         method: "POST",
         body: { topicId: Number(topic.value), subtopicId: subtopic.value ? Number(subtopic.value) : null, questionCount, requestId: pendingRequest }
@@ -123,6 +129,8 @@ export function mountPracticeCbt(root, catalog, navigate) {
     } catch (error) {
       if (mounted) report(error);
     } finally {
+      stopProgress?.();
+      stopProgress = null;
       generating = false;
       if (mounted) {
         for (const control of form.elements) control.disabled = false;
@@ -131,5 +139,5 @@ export function mountPracticeCbt(root, catalog, navigate) {
     }
   });
   populateTopics();
-  return () => { mounted = false; subtopicGeneration++; };
+  return () => { mounted = false; subtopicGeneration++; stopProgress?.(); };
 }
