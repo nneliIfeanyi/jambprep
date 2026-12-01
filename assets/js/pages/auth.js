@@ -1,4 +1,5 @@
 import { apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 
 export function isValidNewPassword(value) {
@@ -118,6 +119,7 @@ export function mountAuth(root, mode, navigate) {
       return;
     }
     submit.disabled = true;
+    setButtonLoading(submit, true);
     submit.textContent = isRegister ? "Creating account…" : "Signing in…";
 
     const formData = new FormData(form);
@@ -163,6 +165,7 @@ export function mountAuth(root, mode, navigate) {
       showToast(error instanceof Error ? error.message : "The request could not be completed.");
     } finally {
       submit.disabled = false;
+      setButtonLoading(submit, false);
       submit.innerHTML = `${icon(isRegister ? "user-plus" : "log-in")} ${submitLabel}`;
     }
   });

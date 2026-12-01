@@ -1,4 +1,5 @@
 import { apiGet } from "./api.js";
+import { setButtonLoading } from "./buttonLoading.js";
 import { icon, showToast } from "./dom.js";
 import { getMockProgress } from "./questionCache.js";
 import { getSavedItems } from "./savedItems.js";
@@ -81,11 +82,17 @@ export function mountStudentMenu(shell, refreshPage) {
       showToast(error instanceof Error ? error.message : "Could not load AI credits.");
     }
   }
-  trigger.addEventListener("click", () => {
+  let menuLoads = 0;
+  trigger.addEventListener("click", async () => {
     updateCounts();
-    loadCredits();
     dialog.showModal();
     requestAnimationFrame(() => dialog.classList.add("is-open"));
+    if (++menuLoads === 1) setButtonLoading(trigger, true);
+    try {
+      await loadCredits();
+    } finally {
+      if (--menuLoads === 0) setButtonLoading(trigger, false);
+    }
   });
   dialog.querySelector("#student-menu-close").addEventListener("click", closeMenu);
   dialog.addEventListener("keydown", (event) => {
@@ -102,6 +109,7 @@ export function mountStudentMenu(shell, refreshPage) {
   dialog.querySelector("#menu-refresh").addEventListener("click", async (event) => {
     const button = event.currentTarget;
     button.disabled = true;
+    setButtonLoading(button, true);
     try {
       const profile = await apiGet("/api/auth/me", { refresh: true });
       if (!profile.user?.id) throw new Error("Could not refresh your account.");
@@ -114,6 +122,7 @@ export function mountStudentMenu(shell, refreshPage) {
       showToast(error instanceof Error ? error.message : "Could not refresh progress.");
     } finally {
       button.disabled = false;
+      setButtonLoading(button, false);
     }
   });
 }

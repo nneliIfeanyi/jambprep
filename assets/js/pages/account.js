@@ -1,4 +1,5 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 import { isValidNewPassword } from "./auth.js";
 import { startPaystackCheckout } from "./payment.js";
@@ -175,6 +176,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
     const refreshDevices = content.querySelector("#refresh-devices");
     async function loadDevices(refresh = false) {
       refreshDevices.disabled = true;
+      setButtonLoading(refreshDevices, true);
       try {
         const data = await apiGet("/api/account/devices", { refresh });
         if (!Array.isArray(data.devices) || data.devices.some((device) =>
@@ -195,6 +197,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
         reportError(error);
       } finally {
         refreshDevices.disabled = false;
+        setButtonLoading(refreshDevices, false);
       }
     }
     refreshDevices.addEventListener("click", () => loadDevices(true));
@@ -203,9 +206,11 @@ export async function mountAccount(root, navigate, initialTab = null) {
     const purchaseButton = content.querySelector("#purchase-access");
     const referralForm = content.querySelector("#referral-form");
     let emailVerified = profile.user.emailVerified === true;
+    let purchaseBusy = false;
+    let referralBusy = false;
     function updatePurchase() {
       const needsApply = referralForm && referralForm.elements.referralCode.value.trim().toUpperCase() !== appliedCode;
-      purchaseButton.disabled = !emailVerified || Boolean(needsApply);
+      purchaseButton.disabled = !emailVerified || Boolean(needsApply) || purchaseBusy || referralBusy;
       purchaseButton.innerHTML = `${icon("credit-card")} ${purchaseLabel} · ₦${quotedPrice.toLocaleString()}`;
     }
     content.addEventListener("goodscores:email-verified", () => {
@@ -228,7 +233,9 @@ export async function mountAccount(root, navigate, initialTab = null) {
         const code = field.value.trim().toUpperCase();
         const button = referralForm.querySelector('button[type="submit"]');
         button.disabled = true;
-        purchaseButton.disabled = true;
+        setButtonLoading(button, true);
+        referralBusy = true;
+        updatePurchase();
         try {
           const quote = await apiRequest("/api/payments/activation/quote", { method: "POST", body: { referralCode: code } });
           if (!Number.isSafeInteger(quote?.priceNaira) || quote.priceNaira < 1) throw new Error("The server returned an invalid price.");
@@ -241,6 +248,8 @@ export async function mountAccount(root, navigate, initialTab = null) {
           reportError(error);
         } finally {
           button.disabled = false;
+          setButtonLoading(button, false);
+          referralBusy = false;
           updatePurchase();
         }
       });
@@ -263,6 +272,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
       if (!passwordForm.reportValidity()) return;
       const button = passwordForm.querySelector('button[type="submit"]');
       button.disabled = true;
+      setButtonLoading(button, true);
       try {
         await apiRequest("/api/account/password", {
           method: "POST",
@@ -275,6 +285,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
         reportError(error);
       } finally {
         button.disabled = false;
+        setButtonLoading(button, false);
       }
     });
 
@@ -286,6 +297,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
       if (!form.reportValidity()) return;
       const button = form.querySelector('button[type="submit"]');
       button.disabled = true;
+      setButtonLoading(button, true);
       try {
         await apiRequest("/api/account/feedback", { method: "POST", body: { message: field.value.trim() } });
         form.reset();
@@ -295,17 +307,22 @@ export async function mountAccount(root, navigate, initialTab = null) {
         reportError(error);
       } finally {
         button.disabled = false;
+        setButtonLoading(button, false);
       }
     });
 
     content.querySelector("#purchase-access").addEventListener("click", async (event) => {
       const button = event.currentTarget;
+      purchaseBusy = true;
       button.disabled = true;
+      setButtonLoading(button, true);
       button.textContent = "Connecting to Paystack…";
       try {
         await startPaystackCheckout("/api/payments/activation/initialize", { referralCode: appliedCode, expectedPriceNaira: quotedPrice });
       } catch (error) {
         reportError(error);
+        purchaseBusy = false;
+        setButtonLoading(button, false);
         updatePurchase();
       }
     });
@@ -313,6 +330,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
     content.querySelector("#logout").addEventListener("click", async (event) => {
       const button = event.currentTarget;
       button.disabled = true;
+      setButtonLoading(button, true);
       try {
         await apiRequest("/api/auth/logout", { method: "POST" });
         showToast("Signed out successfully.", "success");
@@ -320,6 +338,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
       } catch (error) {
         reportError(error);
         button.disabled = false;
+        setButtonLoading(button, false);
       }
     });
     await loadDevices();

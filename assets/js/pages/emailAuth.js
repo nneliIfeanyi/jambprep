@@ -1,4 +1,5 @@
 import { apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, showToast } from "../dom.js";
 import { isValidNewPassword } from "./auth.js";
 
@@ -79,6 +80,7 @@ export function mountEmailAuth(root, mode) {
     }
     if (!form.reportValidity()) return;
     button.disabled = true;
+    setButtonLoading(button, true);
     status.textContent = "Please wait…";
     try {
       const endpoint = isVerify ? "/api/auth/verify-email" : isReset ? "/api/auth/reset-password"
@@ -106,6 +108,7 @@ export function mountEmailAuth(root, mode) {
       showToast(error instanceof Error ? error.message : "The request could not be completed.");
     } finally {
       button.disabled = false;
+      setButtonLoading(button, false);
     }
   });
 }

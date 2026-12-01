@@ -312,7 +312,7 @@ function renderShell(route) {
     </div>
   `;
   updateHeaderNavigation();
-  if (route !== "/mock/exam") mountInstallBanner(app.querySelector(".site-header"));
+  if (route !== "/mock/exam") mountInstallBanner(app.querySelector(".site-header"), route);
   if (studentShell) mountStudentMenu(app, async () => {
     if (route === "/dashboard") await renderRoute();
   });

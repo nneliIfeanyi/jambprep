@@ -36,6 +36,7 @@ async function setup({ activeExam = null, expiry = "2099-01-01 00:00:00", refres
   };
   const context = vm.createContext({ window: {}, navigator: { userAgent: "Test browser" }, console });
   const mocks = {
+    "../buttonLoading.js": { setButtonLoading: (target, loading) => { target.loading = loading; } },
     "../api.js": {
       ApiError: class ApiError extends Error {},
       apiGet: async (_path, options) => ({

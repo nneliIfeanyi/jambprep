@@ -1,4 +1,5 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 
 export async function mountOnboarding(root, navigate) {
@@ -104,6 +105,7 @@ export async function mountOnboarding(root, navigate) {
       }
 
       saveButton.disabled = true;
+      setButtonLoading(saveButton, true);
       saveButton.textContent = "Saving…";
       try {
         await apiRequest("/api/onboarding/subjects", {
@@ -115,6 +117,7 @@ export async function mountOnboarding(root, navigate) {
       } catch (error) {
         showToast(error instanceof Error ? error.message : "Could not save your subjects.");
       } finally {
+        setButtonLoading(saveButton, false);
         saveButton.innerHTML = `${icon("save")} Save subjects`;
         updateSelectionState();
       }

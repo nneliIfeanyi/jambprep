@@ -30,6 +30,7 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
   const lesson = { id: 8, title: "Cells", hasAudio: true, slides: slides ?? [{ title: "Cells", points: ["A point"], diagram: { steps: [] }, narration: "Notes" }] };
   const context = vm.createContext({ URLSearchParams, window: { location: { hash: lessonId ? `#/practice?lesson=${lessonId}` : "#/practice" } }, console });
   const mocks = {
+    "../buttonLoading.js": { setButtonLoading: (target, loading) => { target.loading = loading; } },
     "../api.js": {
       ApiError: class ApiError extends Error {},
       getApiBaseUrl: () => "https://example.test",
@@ -80,7 +81,8 @@ test("lesson section starts collapsed but opens when following a saved lesson li
 });
 
 test("saving slides and audio shows confirmation and never removes them from practice", async () => {
-  const { elements, saved, calls } = await setup({ lessonId: "8" });
+  const { root, elements, saved, calls } = await setup({ lessonId: "8" });
+  assert.match(root.innerHTML, /<div class="d-flex flex-wrap gap-2 mt-3">\s*<button[^>]+id="save-slides"[^>]*>Save slides<\/button>\s*<button[^>]+id="export-pptx"[^>]*>Download PowerPoint<\/button>\s*<button[^>]+id="generate-voice"/);
   for (const kind of ["slides", "audio"]) {
     const button = elements.get(`#save-${kind}`);
     button.click();

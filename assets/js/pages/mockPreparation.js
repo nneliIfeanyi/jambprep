@@ -1,4 +1,5 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import {
   FULL_MOCK_MAX_MISSING,
   FULL_MOCK_TARGET,
@@ -169,6 +170,7 @@ export async function mountMockPreparation(root, navigate) {
         return;
       }
       startButton.disabled = true;
+      setButtonLoading(startButton, true);
       try {
         await apiRequest("/api/devices/authorize", {
           method: "POST",
@@ -191,6 +193,7 @@ export async function mountMockPreparation(root, navigate) {
         showToast(error instanceof Error ? error.message : "Could not start the exam.");
       } finally {
         startButton.disabled = !ready || preparing;
+        setButtonLoading(startButton, false);
       }
     });
 
@@ -217,9 +220,12 @@ export async function mountMockPreparation(root, navigate) {
       label.textContent = `${Math.min(record.questions.length, target)}/${target} questions cached for ${selectedYear}.`;
     };
 
-    async function prepareSubjects(subjectsToFetch) {
+    async function prepareSubjects(subjectsToFetch, activeButton) {
       const year = selectedYear;
       preparing = true;
+      setButtonLoading(activeButton, true);
+      progress.classList.add("is-loading");
+      progress.setAttribute("aria-busy", "true");
       ready = false;
       startButton.disabled = true;
       content.querySelector("#change-mock-year").disabled = true;
@@ -276,6 +282,9 @@ export async function mountMockPreparation(root, navigate) {
           : "Preparation stopped; the timer has not started.";
       } finally {
         preparing = false;
+        setButtonLoading(activeButton, false);
+        progress.classList.remove("is-loading");
+        progress.removeAttribute("aria-busy");
         startButton.disabled = !ready;
         content.querySelector("#change-mock-year").disabled = false;
         subjectList.querySelectorAll("[data-fetch-subject]").forEach((button) => { button.disabled = false; });
@@ -286,7 +295,7 @@ export async function mountMockPreparation(root, navigate) {
       button.addEventListener("click", () => {
         const subject = profile.subjects.find((item) => item.slug === button.dataset.fetchSubject);
         if (subject) prepareSubjects([subject, ...profile.subjects.filter((item) =>
-          item.slug !== subject.slug && !completedSubjects.has(item.slug))]);
+          item.slug !== subject.slug && !completedSubjects.has(item.slug))], button);
       });
     });
 
@@ -300,7 +309,7 @@ export async function mountMockPreparation(root, navigate) {
         label.textContent = `Waiting to prepare ${selectedYear}…`;
       });
       content.querySelector("#cache-title").focus();
-      prepareSubjects(profile.subjects);
+      prepareSubjects(profile.subjects, prepareButton);
     });
     content.querySelector("#change-mock-year").addEventListener("click", () => {
       ready = false;

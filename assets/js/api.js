@@ -111,7 +111,8 @@ function markAgentAuthenticated() {
 export function getApiBaseUrl() {
   const baseUrl = config.apiBaseUrl?.trim();
   if (!baseUrl) {
-    throw new Error("The PHP API URL has not been configured.");
+    console.error("The PHP API URL has not been configured.");
+    throw new ApiError("Server not reachable", 0);
   }
 
   return baseUrl.replace(/\/+$/, "");
@@ -141,23 +142,48 @@ async function send(path, { method = "GET", body, csrf = false } = {}) {
     headers["X-Device-Token"] = deviceToken();
   }
 
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: "include",
-    cache: "no-store"
-  });
+  const url = `${getApiBaseUrl()}${path}`;
+  const requestBody = body === undefined ? undefined : JSON.stringify(body);
+  let response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      body: requestBody,
+      credentials: "include",
+      cache: "no-store"
+    });
+  } catch (error) {
+    if (!(error instanceof TypeError) && error?.name !== "AbortError" && error?.name !== "TimeoutError") throw error;
+    console.error("API network request failed.", error);
+    throw new ApiError("Network timed out", 0);
+  }
+
+  if (response.status >= 500) {
+    console.error("API server request failed.", response.status);
+    throw new ApiError("Server not reachable", response.status);
+  }
+  if (response.status === 408) {
+    console.error("API request timed out.", response.status);
+    throw new ApiError("Network timed out", response.status);
+  }
 
   let payload;
   try {
     payload = await response.json();
-  } catch {
-    throw new ApiError("The API returned an invalid response.", response.status);
+  } catch (error) {
+    if (error instanceof TypeError || error?.name === "AbortError" || error?.name === "TimeoutError") {
+      console.error("API response was interrupted.", error);
+      throw new ApiError("Network timed out", response.status);
+    }
+    if (!(error instanceof SyntaxError)) throw error;
+    console.error("The API returned an invalid response.", response.status);
+    throw new ApiError("Server not reachable", response.status);
   }
 
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    throw new ApiError("The API returned an invalid response.", response.status);
+    console.error("The API returned an invalid response.", response.status);
+    throw new ApiError("Server not reachable", response.status);
   }
 
   if (!response.ok) {

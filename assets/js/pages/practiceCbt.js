@@ -1,4 +1,5 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, showToast } from "../dom.js";
 import { createActiveExam, getActiveExam } from "../questionCache.js";
 import { startGenerationProgress } from "../generationProgress.js";
@@ -48,11 +49,11 @@ export function mountPracticeCbt(root, catalog, navigate) {
     ? catalog.documents.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)}</option>`).join("")
     : '<option value="">No subjects available</option>';
 
-  async function loadSubtopics() {
+  async function loadSubtopics(isRetry = false) {
     const generation = ++subtopicGeneration;
     subtopic.disabled = true;
     submit.disabled = true;
-    retrySubtopics.hidden = true;
+    retrySubtopics.hidden = !isRetry;
     subtopic.innerHTML = '<option value="">Loading subtopics…</option>';
     if (!topic.value) {
       subtopic.innerHTML = '<option value="">No topic selected</option>';
@@ -66,6 +67,7 @@ export function mountPracticeCbt(root, catalog, navigate) {
         + data.subtopics.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.text)}</option>`).join("");
       subtopic.disabled = false;
       submit.disabled = generating;
+      retrySubtopics.hidden = true;
       status.textContent = "";
     } catch (error) {
       if (!mounted || generation !== subtopicGeneration) return;
@@ -85,7 +87,16 @@ export function mountPracticeCbt(root, catalog, navigate) {
     void loadSubtopics();
   }
   subject.addEventListener("change", populateTopics);
-  retrySubtopics.addEventListener("click", () => { void loadSubtopics(); });
+  retrySubtopics.addEventListener("click", async () => {
+    retrySubtopics.disabled = true;
+    setButtonLoading(retrySubtopics, true);
+    try {
+      await loadSubtopics(true);
+    } finally {
+      retrySubtopics.disabled = false;
+      setButtonLoading(retrySubtopics, false);
+    }
+  });
   topic.addEventListener("change", () => { pendingRequest = null; void loadSubtopics(); });
   subtopic.addEventListener("change", () => { pendingRequest = null; });
   count.addEventListener("input", () => { pendingRequest = null; });
@@ -102,6 +113,7 @@ export function mountPracticeCbt(root, catalog, navigate) {
     }
     generating = true;
     for (const control of form.elements) control.disabled = true;
+    setButtonLoading(submit, true);
     status.textContent = "";
     try {
       const activeExam = await getActiveExam();
@@ -132,6 +144,7 @@ export function mountPracticeCbt(root, catalog, navigate) {
       stopProgress?.();
       stopProgress = null;
       generating = false;
+      setButtonLoading(submit, false);
       if (mounted) {
         for (const control of form.elements) control.disabled = false;
         status.textContent = "";

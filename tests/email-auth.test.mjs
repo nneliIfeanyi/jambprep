@@ -41,6 +41,7 @@ async function setup(mode, token = "a".repeat(64), account = null, response = { 
     }
   });
   const mocks = {
+    "../buttonLoading.js": { setButtonLoading: (target, loading) => { target.loading = loading; } },
     "../api.js": { apiRequest: async (path, options) => {
       calls.push(["request", path, options.body]);
       return response;
@@ -103,6 +104,7 @@ test("authentication screens keep student and agent portals separate without ver
     FormData: class { get(key) { return key === "email" ? "agent@example.test" : "Pass123!"; } }
   });
   const mocks = {
+    "../buttonLoading.js": { setButtonLoading: (target, loading) => { target.loading = loading; } },
     "../api.js": { apiRequest: async () => { const error = new Error("Verify your email."); error.code = "verification_required"; throw error; } },
     "../dom.js": { escapeHtml: String, icon: () => "", showToast: (message) => calls.push(message) }
   };

@@ -8,6 +8,8 @@ const source = await readFile(new URL("../assets/js/pages/profileDetails.js", im
 test("profile saves phone and verifies email with the emailed code", async () => {
   const calls = [];
   const events = [];
+  let resolveSave;
+  const saveGate = new Promise((resolve) => { resolveSave = resolve; });
   const element = () => ({ hidden: false, disabled: false, addEventListener(type, handler) { this[type] = handler; } });
   const button = element();
   const profile = { ...element(), elements: { name: { value: "Student", setCustomValidity() {} }, whatsappPhone: { value: "+234 704 123 4567" } }, reportValidity: () => true, querySelector: () => button };
@@ -21,9 +23,13 @@ test("profile saves phone and verifies email with the emailed code", async () =>
   };
   const context = vm.createContext({ CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options?.detail; } } });
   const mocks = {
+    "../buttonLoading.js": { setButtonLoading: (target, loading) => { target.loading = loading; } },
     "../api.js": { apiRequest: async (path, options) => {
       calls.push([path, options.body]);
-      if (path.endsWith("profile")) return { name: "Student", whatsappPhone: "+234 704 123 4567" };
+      if (path.endsWith("profile")) {
+        await saveGate;
+        return { name: "Student", whatsappPhone: "+234 704 123 4567" };
+      }
       return path.endsWith("email-code") ? { sent: true } : { verified: true };
     } },
     "../dom.js": { escapeHtml: String, showToast() {} }
@@ -34,7 +40,13 @@ test("profile saves phone and verifies email with the emailed code", async () =>
   }, { context }));
   await module.evaluate();
   module.namespace.mountProfileDetails(root, (error) => { throw error; });
-  await profile.submit({ preventDefault() {} });
+  const saving = profile.submit({ preventDefault() {} });
+  assert.equal(button.disabled, true);
+  assert.equal(button.loading, true);
+  resolveSave();
+  await saving;
+  assert.equal(button.disabled, false);
+  assert.equal(button.loading, false);
   await send.click();
   assert.equal(codeForm.hidden, false);
   await codeForm.submit({ preventDefault() {} });

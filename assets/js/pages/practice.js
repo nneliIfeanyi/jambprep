@@ -1,4 +1,5 @@
 import { apiGet, apiRequest, ApiError, getApiBaseUrl } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
 import { startGenerationProgress } from "../generationProgress.js";
@@ -112,7 +113,7 @@ export async function mountPractice(root, navigate) {
         <div class="card-body px-2 px-sm-4 pb-3 pb-sm-4 pt-0">
         <div class="row g-3">
           <div class="col-lg-4">
-            <section class="card border-0 shadow-sm mb-3"><div class="card-body p-2 p-sm-4">
+            <section class="card border-0 shadow-sm mb-3 practice-lesson-card"><div class="card-body p-0 p-sm-4">
               <form id="lesson-form">
                 <label class="form-label" id="subject-label" for="practice-subject">Subject</label><select class="form-select" id="practice-subject" required></select>
                 <label class="form-label" id="topic-label" for="practice-topic">Syllabus topic</label><select class="form-select" id="practice-topic" required></select>
@@ -123,13 +124,10 @@ export async function mountPractice(root, navigate) {
             </div></section>
           </div>
           <div class="col-lg-8">
-            <section class="card border-0 shadow-sm"><div class="card-body p-2 p-sm-4">
+            <section class="card border-0 shadow-sm practice-lesson-card"><div class="card-body p-0 p-sm-4">
               <div id="lesson-empty" class="text-secondary">Your lesson slides will appear here.</div>
               <div id="lesson-view" hidden>
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                  <h2 class="h5 fw-bold mb-0" id="lesson-title"></h2>
-                  <button class="btn btn-outline-success" id="save-slides" type="button">Save slides</button>
-                </div>
+                <h2 class="h5 fw-bold mb-3" id="lesson-title"></h2>
                 <canvas id="lesson-slide" class="practice-slide" role="img"></canvas>
                 <div id="lesson-slide-mobile" class="practice-slide-mobile"></div>
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
@@ -156,6 +154,7 @@ export async function mountPractice(root, navigate) {
                   <div id="clarification-results" aria-live="polite"></div>
                 </section>
                 <div class="d-flex flex-wrap gap-2 mt-3">
+                  <button class="btn btn-outline-success" id="save-slides" type="button">Save slides</button>
                   <button class="btn btn-primary" id="export-pptx" type="button">Download PowerPoint</button>
                   <button class="btn btn-outline-success" id="generate-voice" type="button">Generate voiceover · 45 credits</button>
                   <button class="btn btn-outline-secondary" id="save-audio" type="button" hidden>Save audio</button>
@@ -164,7 +163,7 @@ export async function mountPractice(root, navigate) {
                 <div id="voice-player" class="mt-3" hidden>
                   <p class="small text-secondary mb-2">This voice is AI-generated.</p>
                   <audio controls preload="none" class="w-100"></audio>
-                  <a class="btn btn-outline-secondary btn-sm mt-2" download="goodscores-lesson.mp3">Download voiceover</a>
+                  <a class="btn btn-outline-secondary btn-sm mt-2">Download voiceover</a>
                 </div>
               </div>
             </div></section>
@@ -272,12 +271,16 @@ export async function mountPractice(root, navigate) {
       next.disabled = explanationBusy || index === lesson.slides.length - 1;
     }
   }
-  async function loadExplanations() {
+  async function loadExplanations(isRetry = false) {
     const lessonId = lesson.id;
     const generation = ++explanationLoadGeneration;
     explanationsReady = false;
     explanationsLoading = true;
-    retryExplanations.hidden = true;
+    retryExplanations.hidden = !isRetry;
+    if (isRetry) {
+      retryExplanations.disabled = true;
+      setButtonLoading(retryExplanations, true);
+    }
     clarificationStatus.textContent = "Loading saved explanations…";
     updateExplanationControls();
     try {
@@ -286,6 +289,7 @@ export async function mountPractice(root, navigate) {
       if (!Array.isArray(data.explanations)) throw new Error("Could not load saved explanations.");
       explanations = data.explanations;
       explanationsReady = true;
+      retryExplanations.hidden = true;
       clarificationStatus.textContent = "";
       showSlide();
     } catch (error) {
@@ -294,6 +298,10 @@ export async function mountPractice(root, navigate) {
       retryExplanations.hidden = false;
       report(error);
     } finally {
+      if (isRetry) {
+        retryExplanations.disabled = false;
+        setButtonLoading(retryExplanations, false);
+      }
       if (generation === explanationLoadGeneration) {
         explanationsLoading = false;
         updateExplanationControls();
@@ -382,6 +390,7 @@ export async function mountPractice(root, navigate) {
       const button = form.querySelector('button[type="submit"]');
       lessonBusy = true;
       updateExplanationControls();
+      setButtonLoading(button, true);
       button.textContent = "Generating lesson…";
       stopLessonProgress = startGenerationProgress(lessonStatus, "Creating your lesson. Please keep this page open.", 60);
       try {
@@ -395,6 +404,7 @@ export async function mountPractice(root, navigate) {
       } finally {
         lessonBusy = false;
         updateExplanationControls();
+        setButtonLoading(button, false);
         button.textContent = "Generate lesson · 25 credits";
         stopLessonProgress();
         stopLessonProgress = null;
@@ -403,7 +413,7 @@ export async function mountPractice(root, navigate) {
     prev.addEventListener("click", () => { index--; showSlide(); });
     next.addEventListener("click", () => { index++; showSlide(); });
     retryExplanations.addEventListener("click", () => {
-      if (!explanationsLoading) void loadExplanations();
+      if (!explanationsLoading) void loadExplanations(true);
     });
     async function requestExplanation(mode, question) {
       if (explanationBusy || !explanationsReady) return;
@@ -411,6 +421,8 @@ export async function mountPractice(root, navigate) {
       const key = JSON.stringify(request);
       if (!pendingExplanations.has(key)) pendingExplanations.set(key, crypto.randomUUID());
       explanationBusy = true;
+      const button = mode === "expand" ? expand : ask;
+      setButtonLoading(button, true);
       clarificationStatus.textContent = "";
       stopClarificationProgress = startGenerationProgress(clarificationProgress, "Creating your explanation…", 30);
       updateExplanationControls();
@@ -441,6 +453,7 @@ export async function mountPractice(root, navigate) {
         stopClarificationProgress();
         stopClarificationProgress = null;
         explanationBusy = false;
+        setButtonLoading(button, false);
         updateExplanationControls();
       }
     }
@@ -495,6 +508,7 @@ export async function mountPractice(root, navigate) {
     voice.addEventListener("click", async () => {
       voiceBusy = true;
       updateExplanationControls();
+      setButtonLoading(voice, true);
       voice.textContent = "Generating voiceover…";
       stopVoiceProgress = startGenerationProgress(voiceStatus, "Creating your voiceover. Please keep this page open.", 60);
       try {
@@ -507,6 +521,7 @@ export async function mountPractice(root, navigate) {
       } finally {
         voiceBusy = false;
         updateExplanationControls();
+        setButtonLoading(voice, false);
         voice.textContent = "Generate voiceover · 45 credits";
         stopVoiceProgress();
         stopVoiceProgress = null;

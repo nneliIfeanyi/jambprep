@@ -42,6 +42,7 @@ async function setup({ activeExam = null, failure = false, requestGate = null, e
   };
   const context = vm.createContext({ window: {}, crypto: { randomUUID: () => "request-id" } });
   const mocks = {
+    "../buttonLoading.js": { setButtonLoading: (target, loading) => { target.loading = loading; } },
     "../api.js": {
       ApiError: class ApiError extends Error {},
       apiGet: async (path) => {
@@ -122,20 +123,23 @@ test("reports generation failures and allows retry", async () => {
   assert(calls.some(([type, message]) => type === "toast" && message === "Generation failed."));
   assert(!calls.some(([type]) => type === "create"));
   assert.equal(submit.disabled, false);
+  assert.equal(submit.loading, false);
   assert(calls.some(([type]) => type === "progress-stop"));
 });
 
 test("stops progress when leaving during generation", async () => {
   let resolve;
   const requestGate = new Promise((done) => { resolve = done; });
-  const { calls, form, dispose } = await setup({ requestGate });
+  const { calls, form, submit, dispose } = await setup({ requestGate });
   const request = form.submit({ preventDefault() {} });
   await new Promise((done) => setImmediate(done));
   assert(calls.some(([type]) => type === "progress-start"));
+  assert.equal(submit.loading, true);
   dispose();
   assert(calls.some(([type]) => type === "progress-stop"));
   resolve();
   await request;
+  assert.equal(submit.loading, false);
   assert(!calls.some(([type]) => type === "create"));
 });
 

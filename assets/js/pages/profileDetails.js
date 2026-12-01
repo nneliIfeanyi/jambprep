@@ -1,4 +1,5 @@
 import { apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, showToast } from "../dom.js";
 
 export function renderProfileDetails(user) {
@@ -37,6 +38,7 @@ export function mountProfileDetails(root, reportError) {
     if (!form.reportValidity()) return;
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
+    setButtonLoading(button, true);
     try {
       const result = await apiRequest("/api/account/profile", {
         method: "PATCH", body: { name: name.value.trim(), whatsappPhone: form.elements.whatsappPhone.value.trim() }
@@ -49,6 +51,7 @@ export function mountProfileDetails(root, reportError) {
       reportError(error);
     } finally {
       button.disabled = false;
+      setButtonLoading(button, false);
     }
   });
 
@@ -57,6 +60,7 @@ export function mountProfileDetails(root, reportError) {
   const status = root.querySelector("#email-verification-status");
   send.addEventListener("click", async () => {
     send.disabled = true;
+    setButtonLoading(send, true);
     try {
       const result = await apiRequest("/api/account/email-code", { method: "POST" });
       if (result?.sent !== true) throw new Error("The server returned an invalid response.");
@@ -68,6 +72,7 @@ export function mountProfileDetails(root, reportError) {
       reportError(error);
     } finally {
       send.disabled = false;
+      setButtonLoading(send, false);
     }
   });
   codeForm.addEventListener("submit", async (event) => {
@@ -75,6 +80,7 @@ export function mountProfileDetails(root, reportError) {
     if (!codeForm.reportValidity()) return;
     const button = codeForm.querySelector('button[type="submit"]');
     button.disabled = true;
+    setButtonLoading(button, true);
     try {
       const result = await apiRequest("/api/account/verify-email", { method: "POST", body: { code: codeForm.elements.code.value } });
       if (result?.verified !== true) throw new Error("The server returned an invalid response.");
@@ -86,6 +92,7 @@ export function mountProfileDetails(root, reportError) {
       reportError(error);
     } finally {
       button.disabled = false;
+      setButtonLoading(button, false);
     }
   });
 }

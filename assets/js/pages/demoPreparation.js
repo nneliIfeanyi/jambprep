@@ -1,4 +1,5 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { createActiveExam, getActiveExam } from "../questionCache.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 
@@ -62,6 +63,7 @@ export async function mountDemoPreparation(root, navigate) {
 
     startButton.addEventListener("click", async () => {
       startButton.disabled = true;
+      setButtonLoading(startButton, true);
       try {
         const activeExam = await getActiveExam();
         if (activeExam) {
@@ -97,6 +99,7 @@ export async function mountDemoPreparation(root, navigate) {
         showToast(error instanceof Error ? error.message : "Could not start the free demo.");
       } finally {
         startButton.disabled = false;
+        setButtonLoading(startButton, false);
       }
     });
 

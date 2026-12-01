@@ -72,6 +72,7 @@ export async function promptPwaInstall() {
 
   const prompt = installPrompt;
   installPrompt = null;
+  notifyInstallStateChange();
   await prompt.prompt();
   const choice = await prompt.userChoice;
   return choice.outcome;
@@ -79,19 +80,42 @@ export async function promptPwaInstall() {
 
 const BANNER_DISMISSED_KEY = "goodscores-prep:install-banner-dismissed";
 let removeBannerListener = null;
+let dismissed = null;
 
 function bannerDismissed() {
+  if (dismissed !== null) return dismissed;
   try {
-    return localStorage.getItem(BANNER_DISMISSED_KEY) === "1";
+    dismissed = localStorage.getItem(BANNER_DISMISSED_KEY) === "1";
   } catch (error) {
-    return false;
+    console.error("Could not read the banner dismissal.", error);
+    dismissed = false;
   }
+  return dismissed;
 }
 
-export function mountInstallBanner(header) {
+function dismissBanner() {
+  dismissed = true;
+  try {
+    localStorage.setItem(BANNER_DISMISSED_KEY, "1");
+  } catch (error) {
+    console.error("Could not save the banner dismissal.", error);
+  }
+  notifyInstallStateChange();
+}
+
+export function mountInstallBanner(header, route) {
   removeBannerListener?.();
   removeBannerListener = null;
   if (!header) return;
+
+  if (route === "/dashboard" || route === "/mock") {
+    dismissed = false;
+    try {
+      localStorage.removeItem(BANNER_DISMISSED_KEY);
+    } catch (error) {
+      console.error("Could not clear the banner dismissal.", error);
+    }
+  }
 
   const banner = document.createElement("div");
   banner.className = "install-banner";
@@ -110,18 +134,13 @@ export function mountInstallBanner(header) {
   };
   banner.querySelector("[data-install]").addEventListener("click", async () => {
     try {
-      await promptPwaInstall();
+      if (await promptPwaInstall() === "dismissed") dismissBanner();
     } catch (error) {
       console.error("Could not open the installation prompt.", error);
     }
   });
   banner.querySelector("[data-dismiss]").addEventListener("click", () => {
-    try {
-      localStorage.setItem(BANNER_DISMISSED_KEY, "1");
-    } catch (error) {
-      console.error("Could not save the banner dismissal.", error);
-    }
-    banner.hidden = true;
+    dismissBanner();
   });
   update();
   removeBannerListener = onPwaInstallStateChange(update);

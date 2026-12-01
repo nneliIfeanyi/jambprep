@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 
 function paymentReference() {
@@ -52,9 +53,10 @@ export async function mountPaymentReturn(root, navigate) {
     return;
   }
 
-  async function verifyPayment() {
+  async function verifyPayment(isRetry = false) {
     verifyButton.disabled = true;
-    verifyButton.hidden = true;
+    verifyButton.hidden = !isRetry;
+    if (isRetry) setButtonLoading(verifyButton, true);
     resultElement.replaceChildren();
     status.textContent = "Checking the payment securely with Paystack…";
 
@@ -70,6 +72,7 @@ export async function mountPaymentReturn(root, navigate) {
         return;
       }
 
+      verifyButton.hidden = true;
       if (result.type === "ai_credits") {
         if (!Number.isSafeInteger(result.credits) || result.credits < 1) throw new Error("Invalid credit purchase confirmation.");
         status.textContent = `Payment confirmed. ${result.credits.toLocaleString()} AI credits were added to your account.`;
@@ -101,9 +104,10 @@ export async function mountPaymentReturn(root, navigate) {
       verifyButton.hidden = false;
     } finally {
       verifyButton.disabled = false;
+      if (isRetry) setButtonLoading(verifyButton, false);
     }
   }
 
-  verifyButton.addEventListener("click", verifyPayment);
+  verifyButton.addEventListener("click", () => verifyPayment(true));
   await verifyPayment();
 }

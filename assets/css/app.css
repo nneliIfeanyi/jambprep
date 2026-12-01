@@ -18,6 +18,19 @@ body {
   color: var(--ink);
 }
 
+button.is-loading::before, #mock-progress.is-loading::before {
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: .5em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -.125em;
+  animation: ai-generation-spin .7s linear infinite;
+}
+
 [data-bs-theme="dark"] {
   --ink: #e2eee8;
   --muted: #aabdb2;
@@ -60,6 +73,7 @@ body {
 }
 
 .student-menu-trigger:not([hidden]) {
+  position: relative;
   display: grid;
   width: 2.7rem;
   height: 2.7rem;
@@ -71,6 +85,8 @@ body {
 }
 
 .student-menu-trigger svg { width: 1.4rem; height: 1.4rem; }
+.student-menu-trigger.is-loading::before { position: absolute; margin: 0; }
+.student-menu-trigger.is-loading svg { visibility: hidden; }
 .student-menu {
   position: fixed;
   inset: 0 0 0 auto;
@@ -133,6 +149,13 @@ body {
 
 .practice-slide-mobile {
   display: none;
+}
+
+@media (max-width: 575.98px) {
+  .practice-lesson-card {
+    background: transparent;
+    box-shadow: none !important;
+  }
 }
 
 @media (max-width: 767.98px) {
@@ -224,7 +247,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .page-loader img, .ai-generation-spinner { animation: none; }
+  .page-loader img, .ai-generation-spinner, button.is-loading::before, #mock-progress.is-loading::before { animation: none; }
 }
 
 .home-welcome {

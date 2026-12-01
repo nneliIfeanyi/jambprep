@@ -1,4 +1,5 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 import { mountProfileDetails, renderProfileDetails } from "./profileDetails.js";
 
@@ -75,6 +76,7 @@ export async function mountAgentDashboard(root, navigate) {
     root.querySelector("#agent-logout").addEventListener("click", async (event) => {
       const button = event.currentTarget;
       button.disabled = true;
+      setButtonLoading(button, true);
       try {
         await apiRequest("/api/auth/logout", { method: "POST" });
         showToast("Signed out successfully.", "success");
@@ -82,6 +84,8 @@ export async function mountAgentDashboard(root, navigate) {
       } catch (error) {
         showToast(error instanceof Error ? error.message : "Could not sign out.");
         button.disabled = false;
+      } finally {
+        setButtonLoading(button, false);
       }
     });
   } catch (error) {

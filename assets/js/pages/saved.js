@@ -1,4 +1,5 @@
 import { apiGet, ApiError } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, formatQuestionText, questionImage, showToast, watchQuestionImages } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
 import { startPaystackCheckout } from "./payment.js";
@@ -71,6 +72,7 @@ export async function mountCredits(root, purchase, navigate) {
       content.querySelectorAll("[data-package]").forEach((button) => button.addEventListener("click", async () => {
         const buttons = content.querySelectorAll("[data-package]");
         buttons.forEach((item) => { item.disabled = true; });
+        setButtonLoading(button, true);
         const label = button.textContent;
         button.textContent = "Connecting to Paystack…";
         try {
@@ -80,6 +82,7 @@ export async function mountCredits(root, purchase, navigate) {
           else showToast(error instanceof Error ? error.message : "Could not start checkout.");
           buttons.forEach((item) => { item.disabled = false; });
           button.textContent = label;
+          setButtonLoading(button, false);
         }
       }));
       return;

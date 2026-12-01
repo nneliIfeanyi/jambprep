@@ -1,4 +1,5 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
+import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, showToast } from "../dom.js";
 import { createActiveExam, getActiveExam, getCachedMockProgress, getExamResult } from "../questionCache.js";
 
@@ -43,6 +44,7 @@ export async function mountMock(root, navigate) {
     recentContainer.querySelectorAll("[data-retake-id]").forEach((button) => {
       button.addEventListener("click", async () => {
         button.disabled = true;
+        setButtonLoading(button, true);
         try {
           const currentProfile = await apiGet("/api/auth/me", { refresh: true });
           if (!currentProfile.user || currentProfile.user.id !== profile.user.id) {
@@ -77,6 +79,7 @@ export async function mountMock(root, navigate) {
           showToast(error instanceof Error ? error.message : "Could not retake the mock.");
         } finally {
           button.disabled = false;
+          setButtonLoading(button, false);
         }
       });
     });

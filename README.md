@@ -100,8 +100,20 @@ override to use `gpt-6-luna`. Shared lessons generated previously remain cached
 and are reused without a new model request. Optional `OPENAI_LESSON_MODEL`,
 `OPENAI_VOICE_MODEL`, and `OPENAI_VOICE` settings are shown in the API's
 `.env.example`. The default
-speech model is scheduled for shutdown on 6 January 2027; replace the speech
-integration with a supported OpenAI speech workflow before then.
+speech model is scheduled for shutdown on 6 January 2027. An opt-in Realtime
+integration is available for staging: install the API dependencies with
+`composer install --no-dev` using PHP 8.2 or newer (or deploy the resulting
+`vendor` directory if the host cannot run Composer), then set
+`OPENAI_VOICE_TRANSPORT=realtime` and `OPENAI_VOICE_MODEL=gpt-realtime-2.1-mini`
+in the API environment. The server must allow outbound secure WebSockets and
+requests lasting at least three minutes. Test narration accuracy, complete playback, download,
+and hosting timeouts before enabling it for students; Realtime is generative
+and may not read the script exactly. The existing speech integration remains
+the default until the new workflow is verified; do not rely on it after its
+shutdown. New Realtime voiceovers are uncompressed WAV files; existing MP3
+voiceovers remain playable and downloadable. WAV files are much larger than
+MP3 files and may exceed the current 10 MB audio limit or database packet limit;
+such requests fail without charging credits. No FFmpeg installation is required.
 Voiceover audio is stored in MySQL: set the server's `max_allowed_packet` to
 at least 16M and reconnect/restart MySQL as appropriate for the installation.
 XAMPP's server setting is under `[mysqld]` in `C:\xampp\mysql\bin\my.ini`.
@@ -424,6 +436,10 @@ may already have discarded unsupported URLs.
 The timed runner starts only when the user starts a prepared mock. It lasts two
 hours, saves answers and results on the device, and includes a four-operation
 calculator. Mock and demo exams can be taken in the browser or installed PWA.
+The install banner can reappear when the dashboard or Mock page loads after it
+is dismissed, provided the browser offers installation again. Cancelling the
+browser's own install dialog consumes that offer; the browser decides whether
+and when to offer another one. The banner is not shown during an exam.
 In-app navigation is locked during an attempt. A full mock can be
 resumed after leaving the app, but its two-hour deadline continues to run.
 If the browser suspends or closes the app at time-up, the attempt is submitted
