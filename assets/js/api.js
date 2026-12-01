@@ -194,7 +194,7 @@ async function send(path, { method = "GET", body, csrf = false } = {}) {
   if (["/api/onboarding/subjects", "/api/payments/verify"].includes(path)) {
     cachedAuthProfile = null;
   }
-  if (path === "/api/account/profile") {
+  if (["/api/account/profile", "/api/account/verify-email"].includes(path)) {
     authGeneration += 1;
     cachedAuthProfile = null;
     authProfileRequest = null;

@@ -14,6 +14,16 @@ export function mountEmailAuth(root, mode) {
     window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/${mode}${accountQuery()}`);
   }
   const isResend = mode === "resend-verification";
+  if (isVerify || isResend) {
+    root.innerHTML = `<section class="container py-5"><div class="row justify-content-center"><div class="col-sm-10 col-md-7 col-lg-5">
+      <div class="card auth-card border-0 shadow-sm"><div class="card-body p-4 p-md-5">
+        <h1 class="h2 fw-bold">Verify your email</h1>
+        <p class="text-secondary">Sign in and request a six-digit verification code in your profile.</p>
+        <a href="${account === "agent" ? "#/agent" : "#/account"}">Open profile</a>
+        ${account ? `<p class="small mt-3 mb-0"><a href="${account === "agent" ? "#/agent/login" : "#/login"}">Sign in</a></p>` : ""}
+      </div></div></div></div></section>`;
+    return;
+  }
   const title = isVerify ? "Verify your email" : isReset ? "Reset your password"
     : isResend ? "Resend verification" : "Forgot your password?";
   const intro = isVerify

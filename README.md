@@ -38,6 +38,27 @@ python .\goodscores-prep-api\tools\extract-syllabus-pdfs.py .\goodscores-prep\pd
 Get-ChildItem .\syllabus-output\*.json | Sort-Object Name | ForEach-Object { php .\goodscores-prep-api\tools\import-syllabus.php $_.FullName }
 ```
 
+For a fresh deployment with no syllabus data, add `--include-agriculture` to
+the extraction command so Agriculture is included. The SQL migration creates
+the tables but does not populate them. Before importing into any database,
+confirm the API is configured to use the intended database and check:
+
+```sql
+SELECT COUNT(*) AS documents FROM syllabus_documents;
+SELECT COUNT(*) AS topics FROM syllabus_topics;
+SELECT name, source_sha256 FROM syllabus_documents ORDER BY name;
+```
+
+An empty document catalog results in "No subjects available" on Practise.
+If the tables do not exist, apply the missing migrations in order first. If
+the catalog is empty, extract and import the approved PDFs using the commands
+above in the server environment with the API's database configuration. Do not
+blindly re-import an existing catalog: compare its source hashes with the JSON
+files and import only missing documents. Each import is transactional and
+rejects an already-imported source hash. Investigate missing topics separately
+if documents exist but the topic count is zero. Arabic, Physics and Music remain
+excluded as noted above; extracted content still needs review.
+
 Arabic right-to-left text, Physics symbols, and Music notation still need
 separate extraction and visual verification.
 
@@ -91,7 +112,7 @@ AI credits are separate from paid mock access. A lesson costs 25 credits and
 its voiceover costs 45 credits. Students can expand a slide or ask a question
 about it for 10 credits per response; explanations are saved with the lesson.
 Failures roll back the charge. New student
-accounts receive 100 free welcome credits after email verification; existing accounts
+accounts receive 100 free welcome credits at registration; existing accounts
 and sales-agent accounts are not credited. Students can buy
 500 credits for ₦500, 1,000 for ₦1,000, or 7,000 for ₦5,000. Credits are
 added only after Paystack verification. Credits can also be granted manually
@@ -172,19 +193,25 @@ Action errors appear as dismissible toast notifications; successful actions
 also show a toast that disappears automatically. Persistent guidance and exam
 state remain on their respective pages.
 
+The service worker checks for updates on launch and every five minutes while
+visible. A new version reloads an existing client only when no exam or edited
+form is at risk; otherwise it waits for a safe navigation or visibility change.
+Increment `CACHE_NAME` in `sw.js` with each frontend deployment. Clients running
+an older version without this update handler may need one normal navigation or
+app restart before automatic updates take effect.
+
 Current API routes include:
 
 - `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`
-- `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`
 - `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`
 - `POST /api/agent/register`
 - `GET /api/auth/me`, `GET /api/csrf-token`
 - `GET /api/catalog/subjects`, `PUT /api/onboarding/subjects`
 - `GET /api/questions/years`, `POST /api/questions/fetch`, `POST /api/questions/demo`
-- `POST /api/payments/activation/initialize`, `POST /api/payments/verify`
+- `POST /api/payments/activation/quote`, `POST /api/payments/activation/initialize`, `POST /api/payments/verify`
 - `POST /api/paystack/webhook`, `GET /api/agent/performance`
 - `POST /api/devices/authorize`, `GET /api/mock/results`, `POST /api/mock/results`
-- `PATCH /api/account/profile`, `POST /api/account/password`
+- `PATCH /api/account/profile`, `POST /api/account/password`, `POST /api/account/email-code`, `POST /api/account/verify-email`
 - `GET /api/account/devices`, `POST /api/account/feedback`
 
 Full onboarding requires exactly four subjects, including Use of English. For
@@ -196,25 +223,25 @@ ASCII digit and a punctuation or symbol character; the server limits them to
 
 ## Email verification and password recovery
 
-Apply `goodscores-prep-api/migrations/011_email_auth.sql` before deploying the
-updated API. The migration marks accounts already present as verified. New
-student and agent accounts cannot sign in until email verification; agent
-referral codes are inactive and student welcome credits are not granted until
-verification. Verification requires the registration password and a single-use
-link valid for 24 hours. If delivery fails after the account was saved, use
-Resend verification. The resend option is shown after registration or when a
-sign-in attempt reports that verification is still required. Recovery and
-verification links return users to their respective student or agent portal.
+Apply `goodscores-prep-api/migrations/011_email_auth.sql` and then
+`goodscores-prep-api/migrations/012_optional_email_profile.sql` before deploying
+the updated API. The first migration marks accounts already present as verified.
+Students and agents can sign in immediately after registration; welcome credits
+and agent access are also available immediately. In the account profile, users
+can edit their name and optional WhatsApp number and request a six-digit email
+verification code. The code expires after 10 minutes and can be used once.
+Email verification is required before starting either subscription or AI-credit
+payments. Existing pending payments can still be confirmed.
 
 Configure `BREVO_API_KEY`, a Brevo-verified `BREVO_SENDER_EMAIL`, and the
 absolute frontend URL `FRONTEND_APP_URL` in the server-only environment.
 For local development the URL can be `http://localhost/goodscores-prep/`;
 production requires HTTPS. Do not put keys in frontend configuration.
-Without these settings, new registration and recovery email requests fail
-explicitly. Brevo accepting an email does not guarantee delivery.
+Without these settings, verification and recovery email requests fail explicitly,
+but registration remains available. Brevo accepting an email does not guarantee delivery.
 
 Forgot password sends a single-use reset link valid for one hour. Resetting an
-unverified account also verifies it. For privacy, reset and resend requests
+unverified account also verifies it. For privacy, reset requests
 return the same response for eligible and ineligible addresses; an ineligible
 address receives a neutral notice without a link. Requests are rate-limited.
 As requested, password resets **do not sign out existing sessions**; someone
@@ -279,9 +306,11 @@ The callback can default to `FRONTEND_ORIGIN`, but set it explicitly when the
 app is hosted in a subfolder. Configure the key, callback URL, webhook and
 encryption key before accepting payments; use Paystack test keys and verify
 both checkout flows before switching to live keys. The base yearly price is `ACTIVATION_BASE_PRICE_NGN` (default
-₦4,500); `ACTIVATION_REFERRAL_PRICE_NGN` sets the promotional price for users who
-register with a valid sales-agent referral code (default ₦2,500). The referral
-must be supplied during registration; it cannot be added later at checkout.
+₦4,500); `ACTIVATION_REFERRAL_PRICE_NGN` sets the promotional price for users with
+a valid sales-agent referral code (default ₦2,900). Set any existing server
+override to 2900. A code can be provided at registration or at checkout before
+the first successful subscription payment; a registration referral cannot be
+replaced. Checkout referrals are bound on the first successful payment.
 Successful payments activate one year immediately. When someone renews before
 their current access expires, the new year is added to the existing expiry.
 
@@ -298,7 +327,7 @@ prevents the server from displaying previously issued codes again.
 
 Agents register through the separate `#/agent/register` flow and sign in at
 `#/agent/login`. Registration creates a dedicated agent account and assigns a
-unique referral code; email verification activates it, and the agent dashboard
+unique referral code immediately, and the agent dashboard
 displays its shareable link. Agent
 accounts are separate from student accounts, and the same email cannot be used
 for both. Sign out before registering or signing into a different account. The
@@ -313,7 +342,7 @@ Enrollment is immediate without admin approval. Registration also accepts
 student `?ref=CODE` links and validates them server-side. Referred students pay
 the promotional amount; all others pay the base amount. The database ledger
 records a 20% commission on the amount actually paid for a referred student's
-first confirmed subscription payment only (₦500 on a ₦2,500 promo purchase); later payments
+first confirmed subscription payment only (₦580 on a ₦2,900 promo purchase); later payments
 do not earn another referral commission. The agent dashboard shows sign-ups,
 confirmed sales, and commission totals. It is a ledger/report only—commission
 approval and actual payouts are not automated in this phase.

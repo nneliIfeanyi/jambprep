@@ -102,11 +102,16 @@ export async function mountPractice(root, navigate) {
             <a class="btn btn-outline-success btn-sm" href="#/saved/slides">${icon("book-open")} Saved slides</a></div>
           <div class="card border-0 shadow-sm d-none d-lg-block"><div class="card-body py-2 px-3"><span class="small text-secondary">AI credits</span><strong class="d-block" id="credit-balance">Loading…</strong></div></div>
         </div>
+        <div id="practice-catalog-warning" class="alert alert-warning" role="status" hidden>
+          Syllabus subjects and topics are not available right now. Please contact support.
+        </div>
         <div id="practice-cbt"></div>
+        <details class="card border-0 shadow-sm practice-section" open>
+        <summary class="practice-section-toggle"><span class="h5 fw-bold mb-0">Create a lesson</span></summary>
+        <div class="card-body px-4 pb-4 pt-0">
         <div class="row g-3">
           <div class="col-lg-4">
             <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
-              <h2 class="h5 fw-bold">Create a lesson</h2>
               <form id="lesson-form">
                 <label class="form-label" id="subject-label" for="practice-subject">Subject</label><select class="form-select" id="practice-subject" required></select>
                 <label class="form-label" id="topic-label" for="practice-topic">Syllabus topic</label><select class="form-select" id="practice-topic" required></select>
@@ -164,6 +169,7 @@ export async function mountPractice(root, navigate) {
                   <audio controls preload="none" class="w-100"></audio>
                   <a class="btn btn-outline-secondary btn-sm mt-2" download="goodscores-lesson.mp3">Download voiceover</a>
                 </div>
+                </div></details>
               </div>
             </div></section>
           </div>
@@ -334,6 +340,13 @@ export async function mountPractice(root, navigate) {
 
   try {
     [catalog] = await Promise.all([apiGet("/api/tutor/catalog"), refreshCredits()]);
+    if (!catalog || !Array.isArray(catalog.documents) || !Array.isArray(catalog.topics)) {
+      throw new Error("The server returned an invalid syllabus catalog.");
+    }
+    if (!catalog.documents.length || !catalog.topics.length) {
+      root.querySelector("#practice-catalog-warning").hidden = false;
+      console.error("Syllabus catalog is empty: check the server database imports.");
+    }
     disposeCbt = mountPracticeCbt(root.querySelector("#practice-cbt"), catalog, navigate);
     subject.innerHTML = catalog.documents.length
       ? catalog.documents.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)}</option>`).join("")

@@ -748,6 +748,70 @@ a {
   text-decoration: underline;
 }
 
+.faq-list {
+  display: grid;
+  gap: .75rem;
+}
+
+.practice-section-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.practice-section-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.practice-section-toggle::after {
+  content: "+";
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.practice-section[open] > .practice-section-toggle::after {
+  content: "−";
+}
+
+.faq-item {
+  overflow: hidden;
+  border: 1px solid var(--bs-border-color);
+  border-radius: .75rem;
+  background: var(--bs-body-bg);
+}
+
+.faq-item summary {
+  padding: 1rem 1.25rem;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item summary::after {
+  float: right;
+  margin-left: 1rem;
+  color: var(--green);
+  content: "+";
+}
+
+.faq-item[open] summary::after {
+  content: "−";
+}
+
+.faq-answer {
+  padding: 0 1.25rem 1rem;
+  color: var(--bs-secondary-color);
+  line-height: 1.6;
+}
+
 .footer-bottom {
   padding: 1.25rem 0;
   border-top: 1px solid rgba(255, 255, 255, .18);

@@ -56,16 +56,17 @@ export async function mountCredits(root, purchase, navigate) {
   const content = root.querySelector("#credits-content");
   try {
     if (purchase) {
-      const data = await apiGet("/api/payments/credits/packages");
+      const [data, profile] = await Promise.all([apiGet("/api/payments/credits/packages"), apiGet("/api/auth/me")]);
       if (!Array.isArray(data.packages) || !data.packages.length || data.packages.some((item) =>
         typeof item.id !== "string" || !Number.isSafeInteger(item.credits) || item.credits < 1
         || !Number.isSafeInteger(item.priceNaira) || item.priceNaira < 1)) {
         throw new Error("Invalid AI credit packages.");
       }
       content.innerHTML = `<p class="text-secondary">Choose a package. Credits are added after Paystack confirms payment.</p>
+        ${profile.user?.emailVerified !== true ? '<p class="alert alert-warning">Verify your email in your <a href="#/account">profile</a> before making a payment so Paystack can send your receipt.</p>' : ""}
         <div class="row g-3">${data.packages.map((item) => `<div class="col-md-4"><div class="border rounded-3 p-3 h-100">
           <h2 class="h5">${item.credits.toLocaleString()} credits</h2><p class="fw-bold">₦${item.priceNaira.toLocaleString()}</p>
-          <button type="button" class="btn btn-primary" data-package="${escapeHtml(item.id)}">Buy ${item.credits.toLocaleString()} credits</button>
+          <button type="button" class="btn btn-primary" data-package="${escapeHtml(item.id)}" ${profile.user?.emailVerified === true ? "" : "disabled"}>Buy ${item.credits.toLocaleString()} credits</button>
         </div></div>`).join("")}</div>`;
       content.querySelectorAll("[data-package]").forEach((button) => button.addEventListener("click", async () => {
         const buttons = content.querySelectorAll("[data-package]");

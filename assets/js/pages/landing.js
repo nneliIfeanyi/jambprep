@@ -17,9 +17,9 @@ export function renderLanding(authNavigation) {
             <div class="small text-secondary">1-year mock access</div>
             <div class="fs-5">
               <del class="text-secondary">₦4,500</del>
-              <strong class="text-success ms-2">₦2,500 with a referral code</strong>
+              <strong class="text-success ms-2">₦2,900 with a referral code</strong>
             </div>
-            <p class="small text-secondary mb-0 mt-1">Use a valid sales-agent referral code when you register to unlock the promo price.</p>
+            <p class="small text-secondary mb-0 mt-1">Use a valid sales-agent referral code when you register or before your first subscription payment.</p>
           </div>
           <p class="small text-secondary mt-3 mb-0">AI lessons and voiceovers use separate AI credits.</p>
         </div>
@@ -100,6 +100,37 @@ export function renderLanding(authNavigation) {
             </div>
           </article>
         </div>
+      </div>
+    </section>
+
+    <section class="container py-5" id="faq" aria-labelledby="faq-title">
+      <div class="row mb-4">
+        <div class="col-lg-8">
+          <p class="eyebrow">Good to know</p>
+          <h2 class="h1 fw-bold" id="faq-title">Frequently asked questions</h2>
+        </div>
+      </div>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary>What can I practise on GoodScores Prep?</summary>
+          <div class="faq-answer">Study syllabus topics with AI lessons, or take an AI-generated CBT practice for one subject. Choose 20–60 questions, a 10–60 minute timer, and a topic or subtopic. Practice generation is free and requires at least 50 AI credits in your balance.</div>
+        </details>
+        <details class="faq-item">
+          <summary>Are mock exam questions official JAMB questions?</summary>
+          <div class="faq-answer"><strong>Yes. Year-based mock exams use official historical JAMB UTME questions from past exam years.</strong> These are separate from AI subject-practice questions, which are original, generated with syllabus guidance, and are not official JAMB questions. AI content can be inaccurate, so check it against trusted study materials. GoodScores Prep is an independent preparation service, not affiliated with JAMB.</div>
+        </details>
+        <details class="faq-item">
+          <summary>What does one-year mock access include?</summary>
+          <div class="faq-answer">A paid subscription provides one year of access to timed UTME mock exams for four selected subjects. A mock targets up to 180 questions, depending on question availability, and paid access can be used on up to two authorized devices. AI lessons and voiceovers use separate credits.</div>
+        </details>
+        <details class="faq-item">
+          <summary>How much does mock access cost, and how do I get the referral price?</summary>
+          <div class="faq-answer">The displayed price is ₦4,500 for one year, or ₦2,900 with a valid sales-agent referral code. Enter the code during registration or before your first subscription payment. Prices may change.</div>
+        </details>
+        <details class="faq-item">
+          <summary>How do AI credits work?</summary>
+          <div class="faq-answer">New student accounts receive 100 free AI credits on registration. An AI lesson costs 25 credits, a voiceover costs 45, and a slide explanation costs 10. AI practice generation is free but requires at least 50 credits available. Additional credit packages are available in your account.</div>
+        </details>
       </div>
     </section>
   `;

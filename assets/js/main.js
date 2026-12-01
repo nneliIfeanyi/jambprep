@@ -296,8 +296,14 @@ function renderShell(route) {
             <nav class="footer-links" aria-label="Footer navigation">
               <span>Explore</span>
               <a href="#/">Home</a>
+              <a href="#faq">Frequently asked questions</a>
               <a href="#/agent/register">Referral benefits</a>
               <a href="./privacy.html">Privacy policy</a>
+            </nav>
+            <nav class="footer-links" aria-label="Support contacts">
+              <span>Support</span>
+              <a href="mailto:support@goodscores.com.ng">support@goodscores.com.ng</a>
+              <a href="https://wa.me/2347041184519" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>
             </nav>
           </div>
           <div class="footer-bottom">&copy; ${new Date().getFullYear()} GoodScores Prep. All rights reserved.</div>
@@ -319,8 +325,12 @@ async function renderRoute() {
     disposeCurrentPage = null;
   }
   const hashRoute = window.location.hash.slice(1).split("?")[0] || "/";
-  const route = hashRoute;
+  const isLandingAnchor = hashRoute !== "/" && !hashRoute.startsWith("/");
+  const route = isLandingAnchor ? "/" : hashRoute;
   const page = renderShell(route);
+  if (isLandingAnchor) {
+    requestAnimationFrame(() => document.getElementById(hashRoute)?.scrollIntoView());
+  }
   const showLoader = route === "/dashboard" || route === "/mock" || route.startsWith("/mock/");
   let loader;
   if (showLoader) {
@@ -476,6 +486,10 @@ async function initializeApp() {
 }
 
 window.addEventListener("hashchange", () => {
+  const hashRoute = window.location.hash.slice(1).split("?")[0];
+  if (hashRoute && !hashRoute.startsWith("/") && document.getElementById(hashRoute)) {
+    return;
+  }
   const route = window.location.hash.slice(1).split("?")[0] || "/";
   if (window.GOODSCORES_EXAM_LOCKED && route !== "/mock/exam") {
     window.history.replaceState(
@@ -490,8 +504,47 @@ window.addEventListener("hashchange", () => {
 initializeApp();
 
 if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
+  let updatePending = false;
+  let formTouched = false;
+  let checkingUpdateSafety = false;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  for (const eventName of ["input", "change", "submit"]) {
+    document.addEventListener(eventName, (event) => {
+      if (event.target instanceof Element && event.target.closest("form")) formTouched = true;
+    }, true);
+  }
+  async function applyPendingUpdate() {
+    if (!updatePending || checkingUpdateSafety || document.hidden || formTouched || window.GOODSCORES_EXAM_LOCKED) return;
+    checkingUpdateSafety = true;
+    try {
+      const activeExam = await getActiveExam();
+      if (!activeExam && updatePending && !document.hidden && !formTouched && !window.GOODSCORES_EXAM_LOCKED) {
+        window.location.reload();
+      }
+    } catch (error) {
+      console.error("Could not check exam state before updating the app.", error);
+    } finally {
+      checkingUpdateSafety = false;
+    }
+  }
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController) return;
+    updatePending = true;
+    void applyPendingUpdate();
+  });
+  window.addEventListener("hashchange", () => {
+    if (!window.GOODSCORES_EXAM_LOCKED) {
+      formTouched = false;
+      void applyPendingUpdate();
+    }
+  });
+  document.addEventListener("visibilitychange", () => { void applyPendingUpdate(); });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register(new URL("../../sw.js", import.meta.url)).catch((error) => {
+    navigator.serviceWorker.register(new URL("../../sw.js", import.meta.url), { updateViaCache: "none" }).then((registration) => {
+      const check = () => registration.update().catch((error) => console.error("App update check failed:", error));
+      void check();
+      window.setInterval(() => { if (!document.hidden) void check(); }, 5 * 60 * 1000);
+    }).catch((error) => {
       console.error("Service worker registration failed:", error);
     });
   });

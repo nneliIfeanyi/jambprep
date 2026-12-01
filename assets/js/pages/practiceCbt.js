@@ -4,10 +4,10 @@ import { createActiveExam, getActiveExam } from "../questionCache.js";
 
 export function mountPracticeCbt(root, catalog, navigate) {
   root.innerHTML = `
-    <section class="card border-0 shadow-sm mb-4"><div class="card-body p-4">
-      <h2 class="h5 fw-bold">AI subject CBT practice</h2>
+    <details class="card border-0 shadow-sm mb-4 practice-section" open>
+      <summary class="practice-section-toggle"><span class="h5 fw-bold mb-0">CBT Practise</span></summary>
+      <div class="card-body px-4 pb-4 pt-0">
       <p class="text-secondary">Generate original UTME-style questions for one subject and topic. Generation is free while your AI credit balance is at least 50; no credits are deducted.</p>
-      <p class="small text-secondary">AI can make mistakes. Imported syllabus material may need review; check questions and explanations against trusted sources.</p>
       <form id="cbt-form">
         <div class="row g-3">
           <div class="col-md-6"><label class="form-label" for="cbt-subject">Subject</label><select class="form-select" id="cbt-subject" required></select></div>
@@ -21,7 +21,7 @@ export function mountPracticeCbt(root, catalog, navigate) {
         <p class="small text-secondary mt-2 mb-0">The timer starts after generation. You can leave and resume, but the timer keeps running.</p>
         <p id="cbt-status" class="small text-secondary mt-2 mb-0" role="status" aria-live="polite"></p>
       </form>
-    </div></section>`;
+    </div></details>`;
   const form = root.querySelector("#cbt-form");
   const subject = root.querySelector("#cbt-subject");
   const topic = root.querySelector("#cbt-topic");

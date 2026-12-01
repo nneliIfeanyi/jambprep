@@ -2,6 +2,7 @@ import { ApiError, apiGet, apiRequest } from "../api.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 import { isValidNewPassword } from "./auth.js";
 import { startPaystackCheckout } from "./payment.js";
+import { mountProfileDetails, renderProfileDetails } from "./profileDetails.js";
 
 const SUPPORT_EMAIL = "support@goodscores.com.ng";
 const WHATSAPP_URL = "https://wa.me/2347041184519";
@@ -37,13 +38,12 @@ export async function mountAccount(root, navigate, initialTab = null) {
     const active = expiry && !Number.isNaN(expiry.getTime()) && expiry > new Date();
     const basePrice = Number(profile.user.activationBasePriceNaira);
     const purchasePrice = Number(profile.user.activationPriceNaira);
-    const priceLabel = profile.user.hasReferralPromo
-      ? `<del class="text-secondary">₦${basePrice.toLocaleString()}</del> <strong>₦${purchasePrice.toLocaleString()}</strong>`
-      : `₦${purchasePrice.toLocaleString()}`;
+    let quotedPrice = purchasePrice;
+    let appliedCode = "";
     const purchaseLabel = active ? "Renew 1-year access" : "Buy 1-year access";
     const priceNote = profile.user.hasReferralPromo
-      ? "Your registration referral unlocks the promo price."
-      : `Promo price ₦${Number(profile.user.activationReferralPriceNaira).toLocaleString()} is available only when registering with a valid referral code.`;
+      ? "Your account referral unlocks the promo price."
+      : `Apply a valid referral code before your first subscription payment for ₦${Number(profile.user.activationReferralPriceNaira).toLocaleString()}.`;
 
     content.innerHTML = `
       <h1 class="visually-hidden">Account</h1>
@@ -53,21 +53,12 @@ export async function mountAccount(root, navigate, initialTab = null) {
         <button class="account-tab" type="button" role="tab" id="account-tab-support" aria-controls="account-panel-support" aria-selected="false" tabindex="-1">Support</button>
       </div>
       <div id="account-panel-profile" role="tabpanel" aria-labelledby="account-tab-profile" tabindex="0">
-          <section class="card border-0 shadow-sm mb-3" aria-labelledby="profile-title">
-            <div class="card-body p-4">
-              <h2 class="h5 fw-bold" id="profile-title">Profile</h2>
-              <form id="profile-form">
-                <label class="form-label" for="account-name">Full name</label>
-                <input class="form-control" id="account-name" name="name" type="text" maxlength="120" autocomplete="name" value="${escapeHtml(profile.user.name)}" required>
-                <p class="small text-secondary mt-3 mb-1">Email address</p>
-                <p class="fw-semibold text-break">${escapeHtml(profile.user.email)}</p>
-                <p class="small text-secondary mb-2">Selected subjects</p>
-                <div class="d-flex flex-wrap gap-2">${profile.subjects.map((subject) =>
-                  `<span class="badge rounded-pill text-bg-light border">${escapeHtml(subject.name)}</span>`).join("")}</div>
-                <button class="btn btn-outline-success mt-3" type="submit">Save name</button>
-              </form>
-            </div>
-          </section>
+          ${renderProfileDetails(profile.user)}
+          <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
+            <h2 class="h6 fw-bold">Selected subjects</h2>
+            <div class="d-flex flex-wrap gap-2">${profile.subjects.map((subject) =>
+              `<span class="badge rounded-pill text-bg-light border">${escapeHtml(subject.name)}</span>`).join("")}</div>
+          </div></section>
           <section class="card border-0 shadow-sm mb-3" aria-labelledby="security-title">
             <div class="card-body p-4">
               <h2 class="h5 fw-bold" id="security-title">Change password</h2>
@@ -93,8 +84,17 @@ export async function mountAccount(root, navigate, initialTab = null) {
                 ? `<p class="text-success fw-semibold">${icon("badge-check")} Active until ${escapeHtml(expiry.toLocaleDateString())}</p>`
                 : `<p class="text-secondary">${icon("circle-alert")} No active full-mock subscription.</p>`}
               <p class="text-secondary">One year of full-mock access covers up to two registered browser devices. Renewing early adds one year to your current expiry.</p>
-              <button class="btn btn-primary" id="purchase-access" type="button">${icon("credit-card")} ${purchaseLabel} · ${priceLabel}</button>
-              <p class="small text-secondary mt-2 mb-0">${priceNote}</p>
+              <p class="small text-secondary">${priceNote}</p>
+              ${!profile.user.hasReferralPromo ? `<form id="referral-form" class="mb-3">
+                <label class="form-label" for="checkout-referral">Referral code <span class="text-secondary">(optional)</span></label>
+                <div class="input-group">
+                  <input class="form-control" id="checkout-referral" name="referralCode" maxlength="24" pattern="[A-Za-z0-9-]{4,24}" autocomplete="off">
+                  <button class="btn btn-outline-success" type="submit">Apply code</button>
+                </div>
+                <p id="referral-status" class="small text-secondary mt-2 mb-0" role="status"></p>
+              </form>` : ""}
+              <p id="payment-verification-note" class="small text-secondary" ${profile.user.emailVerified ? "hidden" : ""}>Verify your email in the Profile tab before paying so Paystack can send your receipt.</p>
+              <button class="btn btn-primary" id="purchase-access" type="button" ${profile.user.emailVerified ? "" : "disabled"}>${icon("credit-card")} ${purchaseLabel} · ₦${purchasePrice.toLocaleString()}</button>
             </div>
           </section>
           <section class="card border-0 shadow-sm mb-3" aria-labelledby="devices-title">
@@ -199,24 +199,52 @@ export async function mountAccount(root, navigate, initialTab = null) {
     }
     refreshDevices.addEventListener("click", () => loadDevices(true));
 
-    content.querySelector("#profile-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      const field = form.elements.name;
-      field.setCustomValidity(field.value.trim() ? "" : "Enter your name.");
-      if (!form.reportValidity()) return;
-      const button = form.querySelector('button[type="submit"]');
-      button.disabled = true;
-      try {
-        const result = await apiRequest("/api/account/profile", { method: "PATCH", body: { name: field.value.trim() } });
-        field.value = result.name;
-        showToast("Your name was updated.", "success");
-      } catch (error) {
-        reportError(error);
-      } finally {
-        button.disabled = false;
-      }
+    mountProfileDetails(content, reportError);
+    const purchaseButton = content.querySelector("#purchase-access");
+    const referralForm = content.querySelector("#referral-form");
+    let emailVerified = profile.user.emailVerified === true;
+    function updatePurchase() {
+      const needsApply = referralForm && referralForm.elements.referralCode.value.trim().toUpperCase() !== appliedCode;
+      purchaseButton.disabled = !emailVerified || Boolean(needsApply);
+      purchaseButton.innerHTML = `${icon("credit-card")} ${purchaseLabel} · ₦${quotedPrice.toLocaleString()}`;
+    }
+    content.addEventListener("goodscores:email-verified", () => {
+      emailVerified = true;
+      content.querySelector("#payment-verification-note").hidden = true;
+      updatePurchase();
     });
+    if (referralForm) {
+      const field = referralForm.elements.referralCode;
+      const status = content.querySelector("#referral-status");
+      field.addEventListener("input", () => {
+        appliedCode = "";
+        quotedPrice = purchasePrice;
+        status.textContent = field.value.trim() ? "Apply the code to see your price." : "";
+        updatePurchase();
+      });
+      referralForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!referralForm.reportValidity()) return;
+        const code = field.value.trim().toUpperCase();
+        const button = referralForm.querySelector('button[type="submit"]');
+        button.disabled = true;
+        purchaseButton.disabled = true;
+        try {
+          const quote = await apiRequest("/api/payments/activation/quote", { method: "POST", body: { referralCode: code } });
+          if (!Number.isSafeInteger(quote?.priceNaira) || quote.priceNaira < 1) throw new Error("The server returned an invalid price.");
+          if (field.value.trim().toUpperCase() !== code) return;
+          appliedCode = code;
+          quotedPrice = quote.priceNaira;
+          status.textContent = code ? "Referral code applied. Review the price before paying." : "Base price selected.";
+        } catch (error) {
+          status.textContent = "Could not apply the referral code.";
+          reportError(error);
+        } finally {
+          button.disabled = false;
+          updatePurchase();
+        }
+      });
+    }
 
     const passwordForm = content.querySelector("#password-form");
     const newPassword = passwordForm.querySelector("#new-password");
@@ -275,11 +303,10 @@ export async function mountAccount(root, navigate, initialTab = null) {
       button.disabled = true;
       button.textContent = "Connecting to Paystack…";
       try {
-        await startPaystackCheckout("/api/payments/activation/initialize");
+        await startPaystackCheckout("/api/payments/activation/initialize", { referralCode: appliedCode, expectedPriceNaira: quotedPrice });
       } catch (error) {
         reportError(error);
-        button.disabled = false;
-        button.innerHTML = `${icon("credit-card")} ${purchaseLabel} · ${priceLabel}`;
+        updatePurchase();
       }
     });
 

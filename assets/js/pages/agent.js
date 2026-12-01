@@ -1,5 +1,6 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
+import { mountProfileDetails, renderProfileDetails } from "./profileDetails.js";
 
 const naira = (amount) => `₦${Number(amount).toLocaleString("en-NG", {
   minimumFractionDigits: 2,
@@ -22,13 +23,13 @@ export async function mountAgentDashboard(root, navigate) {
   const content = root.querySelector("#agent-content");
 
   try {
-    const data = await apiGet("/api/agent/performance");
+    const [data, profile] = await Promise.all([apiGet("/api/agent/performance"), apiGet("/api/auth/me")]);
     const { agent, summary } = data;
     content.innerHTML = `
       <div class="card border-0 shadow-sm">
         <div class="card-body p-4 p-md-5">
           <p class="eyebrow">Sales agent</p>
-          <h1 class="h2 fw-bold">${escapeHtml(agent.name)}'s referral dashboard</h1>
+          <h1 class="h2 fw-bold" id="agent-dashboard-title">${escapeHtml(agent.name)}'s referral dashboard</h1>
           <p class="text-secondary">Share your personal link. The 20% commission applies to each referred student's first confirmed payment only.</p>
           <label class="form-label fw-semibold" for="referral-link">Your referral link</label>
           <div class="input-group">
@@ -48,9 +49,17 @@ export async function mountAgentDashboard(root, navigate) {
           <button class="btn btn-outline-secondary mt-4" id="agent-logout" type="button">${icon("log-out")} Sign out</button>
         </div>
       </div>
+      <div class="mt-3">${renderProfileDetails(profile.user)}</div>
     `;
     loading.hidden = true;
     content.hidden = false;
+    mountProfileDetails(content, (error) => {
+      if (error instanceof ApiError && error.status === 401) navigate("/agent/login");
+      else showToast(error instanceof Error ? error.message : "The request could not be completed.");
+    });
+    content.addEventListener("goodscores:profile-updated", (event) => {
+      content.querySelector("#agent-dashboard-title").textContent = `${event.detail.name}'s referral dashboard`;
+    });
 
     root.querySelector("#copy-referral-link").addEventListener("click", async (event) => {
       const button = event.currentTarget;
