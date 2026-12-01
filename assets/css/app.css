@@ -718,6 +718,12 @@ a {
   line-height: 1.6;
 }
 
+.footer-disclaimer {
+  max-width: 22rem;
+  margin: 0.5rem 0 0;
+  line-height: 1.6;
+}
+
 .footer-links {
   display: grid;
   align-content: start;

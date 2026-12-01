@@ -19,9 +19,7 @@ export function renderAuth(mode) {
     : isStudentRegister ? "Create your account" : isAgentLogin ? "Agent sign in" : "Welcome back";
   const intro = isAgentRegister
     ? "Create a separate agent account. Verify your email before signing in to access your referral code."
-    : isStudentRegister
-      ? "Create an account to save your subject combination and mock results, and receive 100 free AI credits after verifying your email."
-      : isAgentLogin
+    : isAgentLogin
         ? "Sign in to manage your referral performance."
         : "Sign in to continue your preparation.";
   const referralCode = isStudentRegister ? new URLSearchParams(window.location.search).get("ref") ?? "" : "";
@@ -34,7 +32,7 @@ export function renderAuth(mode) {
             <div class="card-body p-4 p-md-5">
               <p class="eyebrow">${isAgentRegister || isAgentLogin ? "Agent portal" : isStudentRegister ? "Get started" : "Your account"}</p>
               <h1 class="h2 fw-bold">${title}</h1>
-              <p class="text-secondary">${intro}</p>
+              ${!isStudentRegister ? `<p class="text-secondary">${intro}</p>` : ""}
               <form id="auth-form">
                 ${isRegister ? `
                   <div class="mb-3">

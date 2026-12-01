@@ -290,7 +290,8 @@ function renderShell(route) {
                 <span class="brand-mark" aria-hidden="true">G</span>
                 <span>GoodScores <strong>Prep</strong></span>
               </a>
-              <p class="footer-intro">Syllabus study, AI lessons and mock exams for focused UTME preparation.</p>
+              <p class="footer-intro"><strong>About GoodScores Prep</strong><br>GoodScores Prep helps students prepare for UTME with practice and mock exams.</p>
+              <p class="footer-disclaimer">Independent exam preparation. Not affiliated with JAMB.</p>
             </div>
             <nav class="footer-links" aria-label="Footer navigation">
               <span>Explore</span>
