@@ -1,10 +1,13 @@
-import { apiGet, apiRequest, getStoredUserId } from "./api.js";
+import { apiGet, apiGetBlob, apiRequest, getStoredUserId } from "./api.js";
 
 const DATABASE_NAME = "goodscores-prep-question-cache";
 const STORE_NAME = "records";
 const YEAR_LIST_KEY = "meta:available-years";
+const OFFLINE_PROFILE_KEY = "meta:offline-profile";
+const OFFLINE_ARCHIVE_MANIFEST_KEY = "meta:offline-archive-manifest";
 const ACTIVE_EXAM_KEY = "exam:active";
 const YEAR_LIST_MAX_AGE = 24 * 60 * 60 * 1000;
+const IMAGE_CACHE_NAME = "goodscores-question-images-v1";
 export const FULL_MOCK_TARGET = 180;
 export const FULL_MOCK_MAX_MISSING = 5;
 let databasePromise;
@@ -37,7 +40,7 @@ function openDatabase() {
         resolve(request.result);
       };
       request.onerror = () => reject(request.error || new Error("Could not open local question storage."));
-      request.onblocked = () => reject(new Error("Close other GoodScores Prep tabs to update local question storage."));
+      request.onblocked = () => reject(new Error("Close other UTME GoodScores tabs to update local question storage."));
     });
   }
   return databasePromise;
@@ -62,7 +65,7 @@ export async function getQuestionSet(subjectSlug, year) {
   if (record.version !== 1 || record.subjectSlug !== subjectSlug || record.year !== year
     || !Array.isArray(record.questions)
     || record.questions.some((question) => !Number.isSafeInteger(question?.id))) {
-    throw new Error("The saved question cache is invalid. Clear this browser’s GoodScores Prep site data and retry.");
+    throw new Error("The saved question cache is invalid. Clear this browser’s UTME GoodScores site data and retry.");
   }
   return record;
 }
@@ -71,6 +74,7 @@ export async function mergeQuestionSet(subjectSlug, year, questions) {
   if (!Array.isArray(questions) || questions.some((question) => !Number.isSafeInteger(question?.id))) {
     throw new Error("The question response cannot be saved because its data is invalid.");
   }
+  questions = await cacheQuestionImages(questions);
 
   const database = await openDatabase();
   const key = `questions:${year}:${subjectSlug}`;
@@ -87,7 +91,7 @@ export async function mergeQuestionSet(subjectSlug, year, questions) {
       if (current && (current.version !== 1 || current.subjectSlug !== subjectSlug
         || current.year !== year || !Array.isArray(current.questions)
         || current.questions.some((question) => !Number.isSafeInteger(question?.id)))) {
-        validationError = new Error("The saved question cache is invalid. Clear this browser’s GoodScores Prep site data and retry.");
+        validationError = new Error("The saved question cache is invalid. Clear this browser’s UTME GoodScores site data and retry.");
         transaction.abort();
         return;
       }
@@ -99,6 +103,8 @@ export async function mergeQuestionSet(subjectSlug, year, questions) {
         if (!byId.has(question.id)) {
           byId.set(question.id, question);
           addedCount += 1;
+        } else if (!question.imageUnavailable) {
+          byId.set(question.id, question);
         }
       }
 
@@ -122,29 +128,138 @@ export async function mergeQuestionSet(subjectSlug, year, questions) {
   });
 }
 
-export async function getAvailableYears() {
-  const record = await readRecord(YEAR_LIST_KEY);
+export async function getAvailableYears({ allowStale = false, subjectSlugs = [] } = {}) {
+  const record = await readYearList(subjectSlugs);
   if (record === null) {
     return null;
   }
-  if (record.version !== 1 || !Array.isArray(record.years)
-    || !Number.isSafeInteger(record.updatedAt)
-    || record.years.some((year) => !Number.isInteger(year))) {
-    throw new Error("The saved exam-year cache is invalid. Clear this browser’s GoodScores Prep site data and retry.");
-  }
-  if (Date.now() - record.updatedAt > YEAR_LIST_MAX_AGE) {
+  if (!allowStale && Date.now() - record.updatedAt > YEAR_LIST_MAX_AGE) {
     return null;
   }
+  if (!allowStale && !record.hasOfflineYearMetadata) return null;
   return record.years;
 }
 
-export async function saveAvailableYears(years) {
+export async function getOfflineReadyYears({ subjectSlugs = [] } = {}) {
+  const record = await readYearList(subjectSlugs);
+  return record?.offlineYears ?? [];
+}
+
+export async function saveOfflineProfile(profile) {
+  if (!profile?.user || !Number.isSafeInteger(profile.user.id)
+    || profile.user.id !== getStoredUserId()
+    || typeof profile.user.name !== "string" || typeof profile.user.email !== "string"
+    || (profile.user.accessExpiresAt !== null && typeof profile.user.accessExpiresAt !== "string")
+    || typeof profile.user.emailVerified !== "boolean"
+    || typeof profile.onboardingComplete !== "boolean" || !Array.isArray(profile.subjects)
+    || profile.subjects.some(subject => typeof subject?.slug !== "string" || typeof subject?.name !== "string")) {
+    throw new Error("The account profile cannot be saved for offline use.");
+  }
+  await writeRecord({
+    key: OFFLINE_PROFILE_KEY,
+    version: 1,
+    userId: profile.user.id,
+    user: {
+      id: profile.user.id,
+      name: profile.user.name,
+      email: profile.user.email,
+      whatsappPhone: typeof profile.user.whatsappPhone === "string" ? profile.user.whatsappPhone : "",
+      emailVerified: profile.user.emailVerified,
+      accessExpiresAt: profile.user.accessExpiresAt
+    },
+    onboardingComplete: profile.onboardingComplete,
+    subjects: profile.subjects.map(({ slug, name }) => ({ slug, name })),
+    updatedAt: Date.now()
+  });
+}
+
+export async function getOfflineProfile() {
+  const record = await readRecord(OFFLINE_PROFILE_KEY);
+  if (record === null) return null;
+  const subjectsValid = Array.isArray(record.subjects) && record.subjects.every(subject =>
+    typeof subject?.slug === "string" && /^[a-z0-9-]{1,50}$/.test(subject.slug)
+    && typeof subject.name === "string");
+  if (record.version !== 1 || record.userId !== getStoredUserId()
+    || !record.user || record.user.id !== record.userId
+    || (record.user.accessExpiresAt !== null && typeof record.user.accessExpiresAt !== "string")
+    || typeof record.onboardingComplete !== "boolean" || !subjectsValid
+    || !Number.isSafeInteger(record.updatedAt)) {
+    throw new Error("The saved offline account profile is invalid. Sign in online to refresh it.");
+  }
+  return {
+    user: {
+      ...record.user,
+      name: typeof record.user.name === "string" ? record.user.name : "",
+      email: typeof record.user.email === "string" ? record.user.email : "",
+      whatsappPhone: typeof record.user.whatsappPhone === "string" ? record.user.whatsappPhone : "",
+      emailVerified: record.user.emailVerified === true
+    },
+    onboardingComplete: record.onboardingComplete,
+    subjects: record.subjects,
+    updatedAt: record.updatedAt
+  };
+}
+
+export async function saveLessonAudio(lessonId, blob) {
+  if ((!Number.isSafeInteger(lessonId) && typeof lessonId !== "string")
+    || String(lessonId).length === 0 || !(blob instanceof Blob)
+    || !blob.type.startsWith("audio/") || blob.size === 0 || blob.size > 30 * 1024 * 1024) {
+    throw new Error("The voiceover cannot be saved because its audio data is invalid.");
+  }
+  await writeRecord({
+    key: `saved-audio:${lessonId}`,
+    version: 1,
+    lessonId: String(lessonId),
+    audio: blob,
+    updatedAt: Date.now()
+  });
+}
+
+export async function getSavedLessonAudio(lessonId) {
+  const record = await readRecord(`saved-audio:${lessonId}`);
+  if (record === null) return null;
+  if (record.version !== 1 || record.lessonId !== String(lessonId)
+    || !(record.audio instanceof Blob) || !record.audio.type.startsWith("audio/")
+    || record.audio.size === 0 || record.audio.size > 30 * 1024 * 1024
+    || !Number.isSafeInteger(record.updatedAt)) {
+    throw new Error("The saved voiceover is invalid. Connect online and save it again.");
+  }
+  return record.audio;
+}
+
+export async function saveAvailableYears(years, subjectSlugs, offlineYears = []) {
+  const subjectSignature = [...new Set(subjectSlugs)].sort().join("|");
+  if (!subjectSignature || !Array.isArray(years) || years.some(year => !Number.isInteger(year))
+    || !Array.isArray(offlineYears)
+    || offlineYears.some(year => !Number.isInteger(year) || !years.includes(year))) {
+    throw new Error("The exam-year list cannot be saved because its data is invalid.");
+  }
   await writeRecord({
     key: YEAR_LIST_KEY,
     version: 1,
     years,
+    offlineYears,
+    subjectSignature,
     updatedAt: Date.now()
   });
+}
+
+async function readYearList(subjectSlugs) {
+  const record = await readRecord(YEAR_LIST_KEY);
+  if (record === null) return null;
+  const subjectSignature = [...new Set(subjectSlugs)].sort().join("|");
+  if (record.version !== 1 || !Array.isArray(record.years)
+    || !Number.isSafeInteger(record.updatedAt)
+    || record.years.some(year => !Number.isInteger(year))) {
+    throw new Error("The saved exam-year cache is invalid. Clear this browser’s UTME GoodScores site data and retry.");
+  }
+  if (!subjectSignature || record.subjectSignature !== subjectSignature) return null;
+  const offlineYears = record.offlineYears ?? [];
+  if (!Array.isArray(offlineYears)
+    || offlineYears.some(year => !Number.isInteger(year) || !record.years.includes(year))) {
+    throw new Error("The saved offline-year list is invalid. Connect online to refresh it.");
+  }
+  return { ...record, offlineYears, hasOfflineYearMetadata: Array.isArray(record.offlineYears) };
 }
 
 export async function savePreparedMock(year, questions) {
@@ -167,6 +282,36 @@ export async function getPreparedMock(year) {
     throw new Error("The saved mock is invalid. Prepare it again before starting the exam.");
   }
   return record.questions;
+}
+
+export async function saveMockForOffline(year) {
+  const questions = await getPreparedMock(year);
+  if (!questions) throw new Error("Prepare the mock before saving it offline.");
+  if (!navigator.serviceWorker?.controller || !("caches" in window)) {
+    throw new Error("Offline app files are not ready. Connect online and reload the app before saving.");
+  }
+  const root = new URL("./", window.location.href);
+  for (const path of ["./", "assets/js/main.js", "assets/js/questionCache.js", "assets/js/pages/examRunner.js"]) {
+    if (!(await caches.match(new URL(path, root).href))) {
+      throw new Error("Offline app files are incomplete. Connect online and reload the app before saving.");
+    }
+  }
+
+  const saved = await cacheQuestionImages(questions);
+  const imageCache = await caches.open(IMAGE_CACHE_NAME);
+  for (const question of saved) {
+    for (const field of ["image", "explanationImage"]) {
+      const unavailable = field === "image" ? "imageUnavailable" : "explanationImageUnavailable";
+      if (question[unavailable]
+        || (question[field] && !(await imageCache.match(question[field])))) {
+        throw new Error("Some question images could not be saved. Reconnect, retry the affected subject and save again before going offline.");
+      }
+    }
+  }
+  for (const subjectSlug of new Set(saved.map(question => question.subjectSlug))) {
+    await mergeQuestionSet(subjectSlug, year, saved.filter(question => question.subjectSlug === subjectSlug));
+  }
+  await savePreparedMock(year, saved);
 }
 
 export async function getActiveExam() {
@@ -211,6 +356,7 @@ export async function createActiveExam({ mode, year = null, questions, durationM
   if (!userId) {
     throw new Error("Sign in before starting an exam.");
   }
+  questions = await cacheQuestionImages(questions);
   const startedAt = Date.now();
   const record = {
     key: ACTIVE_EXAM_KEY,
@@ -239,6 +385,225 @@ export async function createActiveExam({ mode, year = null, questions, durationM
     transaction.onerror = () => reject(validationError || transaction.error || new Error("Could not save the exam session."));
     transaction.onabort = () => reject(validationError || transaction.error || new Error("Could not save the exam session."));
   });
+}
+
+export async function cacheQuestionImages(questions) {
+  if (!Array.isArray(questions) || questions.length === 0) return questions;
+  const result = [];
+  for (const question of questions) {
+    let cached = { ...question };
+    for (const field of ["image", "explanationImage"]) {
+      let imagePath = cached[field];
+      const source = cached[`${field}Source`];
+      if (typeof imagePath === "string" && !imagePath.startsWith("/api/questions/assets/") && source) {
+        const cache = await caches.open(IMAGE_CACHE_NAME);
+        if (!(await cache.match(imagePath))) imagePath = source;
+      }
+      imagePath = imagePath || source;
+      if (typeof imagePath !== "string" || !imagePath.startsWith("/api/questions/assets/")) continue;
+      if (!navigator.onLine) {
+        cached[field] = null;
+        cached[`${field}Source`] = imagePath;
+        cached[field === "image" ? "imageUnavailable" : "explanationImageUnavailable"] = true;
+        continue;
+      }
+      try {
+        const key = await imageCacheKey(imagePath);
+        const localUrl = new URL(`offline-question-assets/${key}`, new URL("./", window.location.href)).href;
+        const cache = await caches.open(IMAGE_CACHE_NAME);
+        if (!(await cache.match(localUrl))) {
+          const blob = await apiGetBlob(imagePath);
+          await cache.put(localUrl, new Response(blob, {
+            headers: {
+              "Content-Type": blob.type,
+              "Cache-Control": "public, max-age=31536000, immutable"
+            }
+          }));
+        }
+        cached[field] = localUrl;
+        cached[`${field}Source`] = imagePath;
+        cached[field === "image" ? "imageUnavailable" : "explanationImageUnavailable"] = false;
+      } catch (error) {
+        console.error("Question image was not cached for offline use.", error);
+        cached[field] = null;
+        cached[`${field}Source`] = imagePath;
+        cached[field === "image" ? "imageUnavailable" : "explanationImageUnavailable"] = true;
+      }
+    }
+    result.push(cached);
+  }
+  return result;
+}
+
+export async function downloadOfflineArchive(onProgress = () => {}, shouldPause = () => false) {
+  const manifest = await apiGet("/api/questions/archive-manifest");
+  if (!Array.isArray(manifest.archives)) {
+    throw new Error("The offline archive manifest is invalid.");
+  }
+  const archives = manifest.archives;
+  const archiveKeys = new Set();
+  for (const archive of archives) {
+    if (!/^[a-z0-9-]{1,50}$/.test(archive.subjectSlug) || !Number.isInteger(archive.year)
+      || !Number.isInteger(archive.questionCount) || archive.questionCount < 1
+      || typeof archive.updatedAt !== "string") {
+      throw new Error("The offline archive contains invalid subject/year metadata.");
+    }
+    const key = `${archive.year}:${archive.subjectSlug}`;
+    if (archiveKeys.has(key)) throw new Error("The offline archive contains duplicate subject/year metadata.");
+    archiveKeys.add(key);
+  }
+  const cachedManifest = await readRecord(OFFLINE_ARCHIVE_MANIFEST_KEY);
+  if (cachedManifest !== null) {
+    if (cachedManifest.version !== 1 || !Array.isArray(cachedManifest.archives)) {
+      throw new Error("The saved offline archive manifest is invalid.");
+    }
+    for (const cachedArchive of cachedManifest.archives) {
+      if (!/^[a-z0-9-]{1,50}$/.test(cachedArchive?.subjectSlug) || !Number.isInteger(cachedArchive?.year)) {
+        throw new Error("The saved offline archive manifest is invalid.");
+      }
+      if (!archiveKeys.has(`${cachedArchive.year}:${cachedArchive.subjectSlug}`)) {
+        await removeRecord(`offline-download:${cachedArchive.year}:${cachedArchive.subjectSlug}`);
+      }
+    }
+  }
+  await writeRecord({
+    key: OFFLINE_ARCHIVE_MANIFEST_KEY,
+    version: 1,
+    archives: archives.map(({ subjectSlug, year }) => ({ subjectSlug, year })),
+    updatedAt: Date.now()
+  });
+  let downloadedQuestions = 0;
+  let completedArchives = 0;
+  let missingImages = 0;
+
+  for (const archive of archives) {
+    const progressKey = `offline-download:${archive.year}:${archive.subjectSlug}`;
+    let progress = await readRecord(progressKey);
+    let cached = await getQuestionSet(archive.subjectSlug, archive.year);
+    if (progress?.version === 1 && progress.done && progress.updatedAt === archive.updatedAt
+      && cached.questions.length === archive.questionCount) {
+      const failedImages = cached.questions.filter(question =>
+        question.imageUnavailable || question.explanationImageUnavailable);
+      if (failedImages.length > 0) {
+        await mergeQuestionSet(archive.subjectSlug, archive.year, failedImages);
+      }
+      cached = await getQuestionSet(archive.subjectSlug, archive.year);
+      downloadedQuestions += cached.questions.length;
+      missingImages += cached.questions.filter(question =>
+        question.imageUnavailable || question.explanationImageUnavailable).length;
+      completedArchives++;
+      onProgress({
+        completedArchives,
+        totalArchives: archives.length,
+        downloadedQuestions,
+        missingImages,
+        subjectSlug: archive.subjectSlug,
+        year: archive.year,
+        cachedCount: cached.questions.length
+      });
+      continue;
+    }
+
+    const progressConsistent = progress?.version === 1 && progress.updatedAt === archive.updatedAt
+      && Number.isSafeInteger(progress.cursor) && Number.isSafeInteger(progress.cachedCount)
+      && cached.questions.length === progress.cachedCount
+      && !(progress.done && cached.questions.length !== archive.questionCount);
+    let cursor = progressConsistent ? progress.cursor : 0;
+    let resetArchiveCache = !progressConsistent;
+    let cachedQuestionCount = progressConsistent ? cached.questions.length : 0;
+    downloadedQuestions += cachedQuestionCount;
+    let archiveFinished = false;
+    while (!archiveFinished) {
+      if (shouldPause()) {
+        return { paused: true, completedArchives, totalArchives: archives.length, downloadedQuestions, missingImages };
+      }
+      const params = new URLSearchParams({
+        subjectSlug: archive.subjectSlug,
+        year: String(archive.year),
+        afterId: String(cursor),
+        limit: "50"
+      });
+      const page = await apiGet(`/api/questions/archive?${params}`);
+      if (page.subjectSlug !== archive.subjectSlug || page.year !== archive.year
+        || !Array.isArray(page.questions) || !Number.isSafeInteger(page.nextCursor)
+        || typeof page.hasMore !== "boolean"
+        || page.questions.some(question => !Number.isSafeInteger(question?.id))) {
+        throw new Error("The offline archive page is invalid.");
+      }
+      const previousCursor = cursor;
+      if (resetArchiveCache) {
+        await writeRecord({
+          key: `questions:${archive.year}:${archive.subjectSlug}`,
+          version: 1,
+          subjectSlug: archive.subjectSlug,
+          year: archive.year,
+          questions: [],
+          updatedAt: Date.now()
+        });
+        resetArchiveCache = false;
+        cachedQuestionCount = 0;
+      }
+      const merged = await mergeQuestionSet(archive.subjectSlug, archive.year, page.questions);
+      cursor = page.nextCursor;
+      archiveFinished = !page.hasMore;
+      await writeRecord({
+        key: progressKey,
+        version: 1,
+        cursor,
+        done: archiveFinished,
+        updatedAt: archive.updatedAt,
+        cachedCount: merged.record.questions.length,
+        updatedAtLocal: Date.now()
+      });
+      downloadedQuestions += merged.record.questions.length - cachedQuestionCount;
+      cachedQuestionCount = merged.record.questions.length;
+      onProgress({
+        completedArchives,
+        totalArchives: archives.length,
+        downloadedQuestions,
+        missingImages,
+        subjectSlug: archive.subjectSlug,
+        year: archive.year,
+        cachedCount: merged.record.questions.length
+      });
+      if (page.hasMore && page.nextCursor <= previousCursor) {
+        throw new Error("The offline archive cursor did not advance; the download was paused to avoid a loop.");
+      }
+      progress = { cursor, updatedAt: archive.updatedAt, version: 1 };
+    }
+    const savedSet = await getQuestionSet(archive.subjectSlug, archive.year);
+    if (savedSet.questions.length !== archive.questionCount) {
+      await writeRecord({
+        key: progressKey,
+        version: 1,
+        cursor: 0,
+        done: false,
+        updatedAt: archive.updatedAt,
+        cachedCount: savedSet.questions.length,
+        updatedAtLocal: Date.now()
+      });
+      throw new Error(`The ${archive.subjectSlug} ${archive.year} archive changed during download. Retry while online.`);
+    }
+    missingImages += savedSet.questions.filter(question =>
+      question.imageUnavailable || question.explanationImageUnavailable).length;
+    completedArchives++;
+    onProgress({
+      completedArchives,
+      totalArchives: archives.length,
+      downloadedQuestions,
+      missingImages,
+      subjectSlug: archive.subjectSlug,
+      year: archive.year,
+      cachedCount: savedSet.questions.length
+    });
+  }
+  return { paused: false, completedArchives, totalArchives: archives.length, downloadedQuestions, missingImages };
+}
+
+async function imageCacheKey(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export async function saveExamAnswer(examId, questionId, answer) {
@@ -488,5 +853,16 @@ async function writeRecord(record) {
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error || new Error("Could not save local question data."));
     transaction.onabort = () => reject(transaction.error || new Error("Could not save local question data."));
+  });
+}
+
+async function removeRecord(key) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readwrite");
+    transaction.objectStore(STORE_NAME).delete(key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("Could not remove stale local question data."));
+    transaction.onabort = () => reject(transaction.error || new Error("Could not remove stale local question data."));
   });
 }

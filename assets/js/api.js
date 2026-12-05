@@ -138,7 +138,9 @@ async function send(path, { method = "GET", body, csrf = false } = {}) {
     }
     headers["X-CSRF-Token"] = csrfToken;
   }
-  if (["/api/devices/authorize", "/api/account/devices", "/api/questions/years", "/api/questions/fetch"].includes(path)) {
+  if (["/api/devices/authorize", "/api/account/devices", "/api/questions/years", "/api/questions/fetch"].includes(path)
+    || path.startsWith("/api/questions/archive")
+    || path.startsWith("/api/questions/assets/")) {
     headers["X-Device-Token"] = deviceToken();
   }
 
@@ -275,4 +277,66 @@ export function apiGet(path, { refresh = false } = {}) {
 
 export function apiRequest(path, options = {}) {
   return send(path, { ...options, csrf: true });
+}
+
+export async function apiGetBlob(path) {
+  const headers = { Accept: "image/*" };
+  if (path.startsWith("/api/questions/assets/")) {
+    headers["X-Device-Token"] = deviceToken();
+  }
+  let response;
+  try {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
+      method: "GET",
+      headers,
+      credentials: "include",
+      cache: "no-store"
+    });
+  } catch (error) {
+    if (!(error instanceof TypeError) && error?.name !== "AbortError" && error?.name !== "TimeoutError") throw error;
+    console.error("Question image request failed.", error);
+    throw new ApiError("Question image could not be downloaded.", 0);
+  }
+  if (!response.ok) {
+    let message = "Question image could not be downloaded.";
+    if ((response.headers.get("content-type") || "").includes("application/json")) {
+      const payload = await response.json();
+      if (typeof payload.message === "string") message = payload.message;
+    }
+    throw new ApiError(message, response.status);
+  }
+  const blob = await response.blob();
+  if (!blob.type.startsWith("image/") || blob.size > 5 * 1024 * 1024) {
+    throw new ApiError("The question image response was invalid.", response.status);
+  }
+  return blob;
+}
+
+export async function apiGetAudioBlob(path) {
+  let response;
+  try {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
+      method: "GET",
+      headers: { Accept: "audio/*" },
+      credentials: "include",
+      cache: "no-store"
+    });
+  } catch (error) {
+    if (!(error instanceof TypeError) && error?.name !== "AbortError" && error?.name !== "TimeoutError") throw error;
+    console.error("Voiceover download failed.", error);
+    throw new ApiError("Voiceover could not be downloaded.", 0);
+  }
+  if (!response.ok) {
+    let message = "Voiceover could not be downloaded.";
+    if ((response.headers.get("content-type") || "").includes("application/json")) {
+      const payload = await response.json();
+      if (typeof payload.message === "string") message = payload.message;
+    }
+    throw new ApiError(message, response.status);
+  }
+  const blob = await response.blob();
+  if (!blob.type.startsWith("audio/") || blob.size === 0 || blob.size > 30 * 1024 * 1024) {
+    throw new ApiError("The voiceover response was invalid.", response.status);
+  }
+  return blob;
 }

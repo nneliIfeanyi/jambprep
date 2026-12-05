@@ -1,6 +1,6 @@
 import { ApiError, apiGet } from "../api.js";
 import { escapeHtml, showToast } from "../dom.js";
-import { getCachedMockProgress, getMockProgress } from "../questionCache.js";
+import { getCachedMockProgress, getMockProgress, getOfflineProfile, saveOfflineProfile } from "../questionCache.js";
 
 export async function mountDashboard(root, navigate) {
   root.innerHTML = `
@@ -12,9 +12,39 @@ export async function mountDashboard(root, navigate) {
   const loading = root.querySelector("#home-loading");
   const content = root.querySelector("#home-content");
 
+  let offlineMode = !navigator.onLine;
   try {
-    let profile = await apiGet("/api/auth/me");
-    if (!profile.user || !Array.isArray(profile.subjects)) throw new Error("Could not load your account details.");
+    let profile;
+    if (offlineMode) {
+      profile = await getOfflineProfile();
+    } else {
+      try {
+        profile = await apiGet("/api/auth/me");
+        await saveOfflineProfile(profile);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 0)) throw error;
+        profile = await getOfflineProfile();
+        if (!profile) throw error;
+        offlineMode = true;
+      }
+    }
+    if (!profile?.user || !Array.isArray(profile.subjects)) {
+      if (offlineMode) {
+        loading.hidden = true;
+        content.hidden = false;
+        content.innerHTML = `<div class="card border-0 shadow-sm"><div class="card-body p-4">
+          <h1 class="h3 fw-bold">Home is not saved on this device yet</h1>
+          <p class="text-secondary">Connect and sign in once to save your dashboard for offline viewing. Your device-local study items can still be opened below.</p>
+          <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-success" href="#/saved/slides">Saved slides</a>
+            <a class="btn btn-outline-success" href="#/saved/audio">Saved voiceovers</a>
+            <a class="btn btn-outline-success" href="#/saved/questions">Bookmarked questions</a>
+          </div>
+        </div></div>`;
+        return;
+      }
+      throw new Error("Could not load your account details.");
+    }
     if (!profile.onboardingComplete) {
       navigate("/onboarding");
       return;
@@ -23,14 +53,20 @@ export async function mountDashboard(root, navigate) {
     async function render(refresh = false) {
       let progress;
       let syncWarning = "";
-      try {
-        progress = await getMockProgress(profile.user.id, { refresh });
-      } catch (error) {
-        if (refresh || (error instanceof ApiError && error.status === 401)) throw error;
+      if (offlineMode) {
         progress = await getCachedMockProgress(profile.user.id);
-        if (!progress) throw error;
-        syncWarning = error instanceof Error ? error.message : "The server is unavailable.";
+        syncWarning = "Offline mode: showing progress saved on this device.";
+      } else {
+        try {
+          progress = await getMockProgress(profile.user.id, { refresh });
+        } catch (error) {
+          if (refresh || (error instanceof ApiError && error.status === 401)) throw error;
+          progress = await getCachedMockProgress(profile.user.id);
+          if (!progress) throw error;
+          syncWarning = error instanceof Error ? error.message : "The server is unavailable.";
+        }
       }
+      progress ??= { results: [], localIds: new Set() };
       const { results, localIds } = progress;
       const recent = [...results].sort((a, b) => b.submittedAt - a.submittedAt);
       const percentages = results.map((result) => 100 * result.score / result.total);
@@ -82,7 +118,7 @@ export async function mountDashboard(root, navigate) {
             <h1 class="h2 fw-bold">Welcome back, ${escapeHtml(profile.user.name)}</h1>
             <p class="text-secondary mb-0">Every step brings you closer to your goal.</p></div>
         </div>
-        ${syncWarning ? `<div class="alert alert-warning" role="status">Showing saved progress. Sync failed: ${escapeHtml(syncWarning)} Use Refresh progress in the quick access menu to retry.</div>` : ""}
+        ${syncWarning ? `<div class="alert ${offlineMode ? "alert-info" : "alert-warning"}" role="status">${offlineMode ? escapeHtml(syncWarning) : `Showing saved progress. Sync failed: ${escapeHtml(syncWarning)} Use Refresh progress in the quick access menu to retry.`}</div>` : ""}
         <div class="home-welcome card border-0 shadow-sm mb-4">
           <div class="card-body p-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
             <div><h2 class="h4 fw-bold">Ready for your next session?</h2><p class="mb-0">Keep learning and put your knowledge to the test.</p></div>

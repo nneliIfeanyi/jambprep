@@ -1,4 +1,4 @@
-# GoodScores Prep
+# UTME GoodScores
 
 The project is split between this static PWA frontend and the separate
 `goodscores-prep-api` PHP API. The API's `public/` directory is its web entry
@@ -14,16 +14,17 @@ Create a MySQL/MariaDB database, for example `goodscores_prep`, then import
 `goodscores-prep-api/migrations/002_payments_referrals.sql` and
 `goodscores-prep-api/migrations/003_student_progress_devices.sql`, then
 `goodscores-prep-api/migrations/004_student_account.sql` using phpMyAdmin or your hosting
-control panel. The seed data reflects the published SdashAPI subject catalog;
-availability for a particular UTME year is checked through SdashAPI when a
-question set or free demo is requested.
+control panel. The seed data reflects the published SdashAPI subject catalog.
+Student question requests use the local question bank first; missing questions
+are fetched from SdashAPI and stored locally. Admins can also import and manage
+provider questions from the Question bank page.
 
 For the syllabus database, also apply
-`goodscores-prep-api/migrations/005_syllabus.sql`. The 22 processed documents
+`goodscores-prep-api/migrations/005_syllabus.sql`. The 23 processed documents
 have SHA-256 source identifiers, extracted text for every PDF page, structured
 section/topic/entry records, and page references. All are marked `needs_review`:
 verify them against the supplied PDFs before treating them as authoritative
-lesson or AI question material. Arabic, Physics, and Music were skipped. French
+lesson or AI question material. Arabic and Music were skipped. French
 and Physical and Health Education are stored without a subject-catalog link,
 because they are not currently practice subjects.
 
@@ -39,7 +40,15 @@ Get-ChildItem .\syllabus-output\*.json | Sort-Object Name | ForEach-Object { php
 ```
 
 For a fresh deployment with no syllabus data, add `--include-agriculture` to
-the extraction command so Agriculture is included. The SQL migration creates
+the extraction command so Agriculture is included. Physics is processed separately
+because its headings and formulas require a dedicated extractor:
+
+```powershell
+python .\goodscores-prep-api\tools\extract-physics-syllabus.py .\goodscores-prep\pdfs\Physics.pdf .\syllabus-output\Physics.json
+php .\goodscores-prep-api\tools\import-syllabus.php .\syllabus-output\Physics.json
+```
+
+The SQL migration creates
 the tables but does not populate them. Before importing into any database,
 confirm the API is configured to use the intended database and check:
 
@@ -56,24 +65,26 @@ above in the server environment with the API's database configuration. Do not
 blindly re-import an existing catalog: compare its source hashes with the JSON
 files and import only missing documents. Each import is transactional and
 rejects an already-imported source hash. Investigate missing topics separately
-if documents exist but the topic count is zero. Arabic, Physics and Music remain
+if documents exist but the topic count is zero. Arabic and Music remain
 excluded as noted above; extracted content still needs review.
 
-Arabic right-to-left text, Physics symbols, and Music notation still need
-separate extraction and visual verification.
+Physics formulas and topic mappings still need full review against the source.
+Arabic right-to-left text and Music notation need separate extraction and
+visual verification.
 
 ## AI tutor and practice
 
 Apply `goodscores-prep-api/migrations/006_ai_tutor.sql` after the syllabus
 migration, then apply `goodscores-prep-api/migrations/008_lesson_explanations.sql`
 and `goodscores-prep-api/migrations/009_shared_lessons.sql` for lesson
-explanations and shared lesson reuse. Practice offers searchable subject and
+explanations and shared lesson reuse, followed by `goodscores-prep-api/migrations/014_lesson_tiers.sql`
+for lesson tiers. Practice offers searchable subject and
 topic dropdowns and lists imported topics, including those awaiting review;
 students should verify generated information against their syllabus and textbooks.
-When a topic has no shared lesson, generating it sends the selected topic and
+When a topic has no shared lesson for the selected tier, generating it sends the selected topic and
 syllabus entries to OpenAI. The generated lesson is stored by topic and reused
 for later requests; the migration backfills each topic from its latest existing
-lesson. Each request still costs 25 credits and creates a separate user's lesson;
+lesson. Each request still charges the selected tier's price and creates a separate user's lesson;
 audio and personal explanations are not shared. A topic's row is locked during
 generation to prevent concurrent requests generating duplicate lessons.
 The API saves lessons and optional AI-generated voiceover per student. Slides
@@ -85,7 +96,9 @@ Apply `goodscores-prep-api/migrations/010_ai_practice.sql` to enable subject
 CBT practice. Students choose one subject and topic, optionally a subtopic,
 20–60 questions, and a 10–60 minute timer. Generation is free but requires an
 AI credit balance of at least 50; no credits are deducted. The timer starts
-when the questions are ready and continues while the student is away. Answers
+when the questions are ready and continues while the student is away. New sets
+are prompted to emphasize application and analysis, with plausible distractors
+and explanations; AI-generated difficulty and accuracy can vary. Answers
 and results are saved on the device, and a timed-out attempt is submitted on
 return. AI questions are original, syllabus-informed UTME-style practice, not
 official JAMB questions; accuracy and difficulty cannot be guaranteed. Imported
@@ -99,18 +112,18 @@ frontend. New lessons and slide explanations default to `gpt-6-luna`;
 override to use `gpt-6-luna`. Shared lessons generated previously remain cached
 and are reused without a new model request. Optional `OPENAI_LESSON_MODEL`,
 `OPENAI_VOICE_MODEL`, and `OPENAI_VOICE` settings are shown in the API's
-`.env.example`. The default
-speech model is scheduled for shutdown on 6 January 2027. An opt-in Realtime
-integration is available for staging: install the API dependencies with
+`.env.example`. Voiceovers default to `gpt-realtime-2.1-mini` over the Realtime
+API. Install the API dependencies with
 `composer install --no-dev` using PHP 8.2 or newer (or deploy the resulting
-`vendor` directory if the host cannot run Composer), then set
+`vendor` directory if the host cannot run Composer). Update existing deployment
+overrides to
 `OPENAI_VOICE_TRANSPORT=realtime` and `OPENAI_VOICE_MODEL=gpt-realtime-2.1-mini`
-in the API environment. The server must allow outbound secure WebSockets and
-requests lasting at least three minutes. Test narration accuracy, complete playback, download,
-and hosting timeouts before enabling it for students; Realtime is generative
-and may not read the script exactly. The existing speech integration remains
-the default until the new workflow is verified; do not rely on it after its
-shutdown. New Realtime voiceovers are uncompressed WAV files; existing MP3
+in the API environment. Overrides for the voice model must identify a Realtime
+model and include `realtime` in the model name.
+The server must allow outbound secure WebSockets and requests lasting at least
+three minutes. Test narration accuracy, complete playback, download, and hosting
+timeouts before deployment; Realtime is generative and may not read the script
+exactly. New Realtime voiceovers are uncompressed WAV files; existing MP3
 voiceovers remain playable and downloadable. WAV files are much larger than
 MP3 files and may exceed the current 10 MB audio limit or database packet limit;
 such requests fail without charging credits. No FFmpeg installation is required.
@@ -120,8 +133,12 @@ XAMPP's server setting is under `[mysqld]` in `C:\xampp\mysql\bin\my.ini`.
 This is a server-wide setting; coordinate changes with other users. If an audio
 file exceeds the active connection's limit, saving fails without charging credits.
 
-AI credits are separate from paid mock access. A lesson costs 25 credits and
-its voiceover costs 45 credits. Students can expand a slide or ask a question
+AI credits are separate from paid mock access. A standard lesson costs 25 credits,
+and a comprehensive lesson costs 40 credits and requests six slides with more
+examples and exam-relevant detail. Standard lessons use up to 3,500 completion
+tokens per provider call; comprehensive lessons use up to 7,500. Existing lessons
+and cached lessons remain standard after the migration. Each tier has its own cache.
+An optional voiceover costs 45 credits. Students can expand a slide or ask a question
 about it for 10 credits per response; explanations are saved with the lesson.
 Failures roll back the charge. New student
 accounts receive 100 free welcome credits at registration; existing accounts
@@ -135,11 +152,10 @@ php .\goodscores-prep-api\tools\ai-credits.php student@example.com 100 "Initial 
 ```
 
 The student header's quick-access menu shows the credit balance and activity,
-saved slides, saved audio, and bookmarked questions. Save a generated lesson or its voiceover from the lesson viewer;
-the slides screen lists only explicitly saved slides. Bookmark
-questions while reviewing a mock result. These selections and bookmarks are
-stored per account on the current device and do not sync between devices.
-Saved lessons and audio still require the server to open. The menu also provides
+saved slides, saved audio, and bookmarked questions. Save lesson slides or
+download its generated voiceover from the lesson viewer; bookmark questions
+while reviewing a mock result. Saved slides, audio, and bookmarks are stored
+on the current device and do not sync between devices. The menu also provides
 progress refresh and a device-local light/dark theme preference.
 
 PowerPoint export uses a local PptxGenJS bundle. After installing dependencies
@@ -239,8 +255,9 @@ ASCII digit and a punctuation or symbol character; the server limits them to
 ## Email verification and password recovery
 
 Apply `goodscores-prep-api/migrations/011_email_auth.sql` and then
-`goodscores-prep-api/migrations/012_optional_email_profile.sql` before deploying
-the updated API. The first migration marks accounts already present as verified.
+`goodscores-prep-api/migrations/012_optional_email_profile.sql`, followed by
+`goodscores-prep-api/migrations/013_question_bank.sql`, before deploying the
+updated API. The first migration marks accounts already present as verified.
 Students and agents can sign in immediately after registration; welcome credits
 and agent access are also available immediately. In the account profile, users
 can edit their name and optional WhatsApp number and request a six-digit email
@@ -251,7 +268,10 @@ payments. Existing pending payments can still be confirmed.
 Configure `BREVO_API_KEY`, a Brevo-verified `BREVO_SENDER_EMAIL`, and the
 absolute frontend URL `FRONTEND_APP_URL` in the server-only environment.
 For local development the URL can be `http://localhost/goodscores-prep/`;
-production requires HTTPS. Do not put keys in frontend configuration.
+production requires HTTPS. Branded transactional emails use this URL to load
+`assets/icons/app-192.png` and apply the app's forest-green and lime accent
+colors; make sure the logo is publicly reachable. Do not put keys in frontend
+configuration.
 Without these settings, verification and recovery email requests fail explicitly,
 but registration remains available. Brevo accepting an email does not guarantee delivery.
 
@@ -373,16 +393,17 @@ The Home dashboard syncs full-mock scores and subject summaries to the API.
 It fetches new summaries on sign-in, reconnection, and manual refresh; navigation
 uses the local cache. Pending results are retained on the device and retried.
 Previously saved results without an account ID are not uploaded. Full question
-and answer review remains on the original device; provider questions are not
-stored in the API database. Confirm the provider's licence before implementing
-server-side question storage.
+and answer review remains on the original device. Provider questions are stored
+in the API question bank; confirm the provider's licence permits this storage.
 
 Paid mock preparation registers a browser profile as a device, with at most
-two registered profiles per student. An online check is required before
-starting a full mock; an active exam can continue offline. Free demos do not
-consume a paid-device slot. Browser storage can be cleared or copied, so this
-is a deterrent rather than hardware-level enforcement. Clearing storage can
-also require support to replace a device.
+two registered profiles per student. Sign in and authorize the device online
+before downloading a full mock pack. Once a complete question set is prepared
+on that device, the exam and locally saved retakes can run offline while the
+saved subscription remains active. Free demos do not consume a paid-device
+slot. Browser storage can be cleared or copied, so this is a deterrent rather
+than hardware-level enforcement. Clearing storage can also require support to
+replace a device.
 
 Until the support console exists, an authorized operator can list a student's
 devices and remove the approved device from the API host:
@@ -427,11 +448,11 @@ opens a subject-by-subject cache view for the selected year and reports the
 counts gathered. It permits 175–180 unique questions across all four subjects;
 it blocks starting if more than five are missing. Repeated provider results or
 fetch limits can prevent gathering all available questions, so retry a subject
-when necessary. Question diagrams are loaded from their provider URLs, not
-stored in the question cache, so they may be unavailable offline or if the
-provider URL stops working. Failed diagrams and unsupported URLs from newly
-fetched questions are reported in the exam and review; older cached records
-may already have discarded unsupported URLs.
+when necessary. Questions are saved on the device as they are prepared.
+Use **Save offline** beside the start button to verify the app files and
+question images are available on the device; retry affected subjects if images
+could not be saved. Starting the exam remains possible without this verification,
+but missing images may not appear offline.
 
 The timed runner starts only when the user starts a prepared mock. It lasts two
 hours, saves answers and results on the device, and includes a four-operation
@@ -460,11 +481,37 @@ Each attempt has at most seven questions from one selected subject; another
 attempt can be started afterward. Demo questions are fetched server-side and
 the SdashAPI key is never sent to the browser.
 
-SdashAPI allows a maximum of 50 questions per request. Additional requests may
-return previously fetched random questions, so the app deduplicates them and
-stops after repeated fetches fail to add unique questions. Confirm that your
-SdashAPI plan/licence permits the intended on-device retention and offline use
-before deploying persistent question caching.
+## Question bank and offline use
+
+Apply `goodscores-prep-api/migrations/013_question_bank.sql` after migrations
+001–012 before deploying the API. Configure `SDASH_API_KEY` in the server-only
+environment. In the admin Question bank page, discover the provider's subjects
+and years, then run or resume the paginated import. Each provider page contains
+at most 50 questions; the server enforces a global minimum 1.35-second interval
+between provider API requests, including discovery calls. The import is
+idempotent and reports completion only after pagination is exhausted. Admin
+edits and deletions are retained across re-imports.
+
+Students select a year and prepare their four subjects. The API serves locally
+stored questions when enough are available; otherwise it fetches provider pages
+and stores them idempotently in MySQL. Questions and images are saved in the
+device's IndexedDB/Cache Storage. Select **Save offline** after preparation to
+verify that the prepared exam, images and app files are ready before disconnecting.
+Browser storage can still be evicted or cleared. The mock-preparation page can be reopened offline and
+uses local questions until the saved subscription expiry. When the installed
+app opens without a connection, it restores the cached Home dashboard and
+Account snapshot. These are read-only offline; profile edits, payments, device
+management, progress sync, AI practice, and new question downloads require a
+connection. Practice explains this and links to the device's saved slides,
+voiceovers, and bookmarked questions. Saved slides and voiceovers must have
+been explicitly saved on that device while online. Completed offline exam
+results are stored locally and sync when the device reconnects. The existing
+device policy permits up to two authorized devices per student.
+
+Confirm that your SdashAPI plan/licence permits the intended question import,
+image retrieval, and persistent on-device retention before importing the full
+archive. Check your SdashAPI balance in its dashboard; this app cannot verify
+the account balance.
 
 ## Deployment
 

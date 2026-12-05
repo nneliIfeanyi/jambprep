@@ -6,10 +6,13 @@ import {
   createActiveExam,
   getActiveExam,
   getAvailableYears,
+  getOfflineProfile,
   getPreparedMock,
   getQuestionSet,
   mergeQuestionSet,
+  saveMockForOffline,
   saveAvailableYears,
+  saveOfflineProfile,
   savePreparedMock
 } from "../questionCache.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
@@ -76,9 +79,20 @@ export async function mountMockPreparation(root, navigate) {
     showToast(error instanceof Error ? error.message : "The request could not be completed.");
   };
 
+  let offlineMode = !navigator.onLine;
   try {
-    const profile = await apiGet("/api/auth/me");
-    if (!profile.user || !Array.isArray(profile.subjects)) {
+    let profile = offlineMode ? await getOfflineProfile() : null;
+    if (!offlineMode) {
+      try {
+        profile = await apiGet("/api/auth/me");
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 0)) throw error;
+        profile = await getOfflineProfile();
+        if (!profile) throw error;
+        offlineMode = true;
+      }
+    }
+    if (!profile?.user || !Array.isArray(profile.subjects)) {
       throw new Error("Could not load your account details.");
     }
     if (!profile.onboardingComplete) {
@@ -90,23 +104,50 @@ export async function mountMockPreparation(root, navigate) {
       return;
     }
 
-    await apiRequest("/api/devices/authorize", {
-      method: "POST",
-      body: { label: navigator.userAgent.slice(0, 160) || "Browser" }
-    });
-
-    let years = await getAvailableYears();
-    if (!years) {
-      const response = await apiGet("/api/questions/years");
-      if (!Array.isArray(response.years) || response.years.length === 0) {
-        throw new Error("No UTME exam years are currently available.");
+    if (!offlineMode) {
+      try {
+        await apiRequest("/api/devices/authorize", {
+          method: "POST",
+          body: { label: navigator.userAgent.slice(0, 160) || "Browser" }
+        });
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 0)) throw error;
+        profile = await getOfflineProfile();
+        if (!profile) throw error;
+        offlineMode = true;
       }
-      years = response.years;
-      await saveAvailableYears(years);
+    }
+    if (!offlineMode) await saveOfflineProfile(profile);
+
+    const subjectSlugs = profile.subjects.map(subject => subject.slug);
+    let years = await getAvailableYears({ allowStale: offlineMode, subjectSlugs });
+    if (!years) {
+      if (offlineMode) {
+        throw new Error("No saved exam years are available on this device. Connect online to prepare a mock.");
+      }
+      try {
+        const response = await apiGet("/api/questions/years");
+        if (!Array.isArray(response.years) || response.years.length === 0) {
+          throw new Error("No UTME exam years are currently available.");
+        }
+        years = response.years;
+        await saveAvailableYears(years, subjectSlugs);
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 0)) throw error;
+        years = await getAvailableYears({ allowStale: true, subjectSlugs });
+        if (!years) throw error;
+        offlineMode = true;
+      }
     }
 
     if (years.some((year) => !Number.isInteger(year))) {
       throw new Error("The saved exam-year list is invalid. Refresh the page to try again.");
+    }
+    if (!offlineMode) {
+      const currentYear = new Date().getUTCFullYear();
+      years = [...new Set([...years, ...Array.from({ length: currentYear - 1988 + 1 }, (_, index) => currentYear - index)])]
+        .sort((a, b) => b - a);
+      await saveAvailableYears(years, subjectSlugs);
     }
 
     const latestYear = years[0];
@@ -115,8 +156,7 @@ export async function mountMockPreparation(root, navigate) {
         <div class="card-body p-4 p-md-5">
           <p class="eyebrow">Mock preparation</p>
           <h1 class="h2 fw-bold">Prepare a full UTME mock</h1>
-          <p class="text-secondary">A mock uses one year across all four subjects, aiming for 60 Use of English questions and 40 for each other subject. You can start with up to 5 questions missing; the two-hour timer starts only when you begin the exam.</p>
-
+          <p class="text-secondary">A mock uses 60 Use of English questions and 40 for each other subject, the two-hour timer starts only when you begin the exam.</p>
           <div class="border rounded-3 p-3 p-md-4 mb-4" id="mock-year-step">
             <label class="form-label fw-semibold" for="full-mock-year">Full mock exam year</label>
             <div class="d-flex flex-column flex-sm-row gap-2">
@@ -136,7 +176,11 @@ export async function mountMockPreparation(root, navigate) {
             <p class="small text-secondary">Questions are cached for your selected year. Retry a subject if more questions are needed.</p>
             <div class="row g-3" id="subject-cache-list"></div>
             <div class="small text-secondary mt-3" id="mock-progress" role="status" aria-live="polite"></div>
-            <button class="btn btn-success mt-3" id="start-full-mock" type="button" disabled>${icon("circle-play")} Start 2-hour exam</button>
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              <button class="btn btn-success" id="start-full-mock" type="button" disabled>${icon("circle-play")} Start 2-hour exam</button>
+              <button class="btn btn-outline-primary" id="save-mock-offline" type="button" disabled>Save offline</button>
+            </div>
+            <div class="small mt-2" id="mock-offline-status" role="status" aria-live="polite"></div>
           </div>
 
           <a class="btn btn-outline-secondary mt-4" href="#/dashboard">${icon("arrow-left")} Back to dashboard</a>
@@ -147,6 +191,8 @@ export async function mountMockPreparation(root, navigate) {
     const progress = content.querySelector("#mock-progress");
     const prepareButton = content.querySelector("#prepare-full-mock");
     const startButton = content.querySelector("#start-full-mock");
+    const saveOfflineButton = content.querySelector("#save-mock-offline");
+    const offlineStatus = content.querySelector("#mock-offline-status");
     const resumeButton = content.querySelector("#resume-active-mock");
     const subjectList = content.querySelector("#subject-cache-list");
     const yearStep = content.querySelector("#mock-year-step");
@@ -157,6 +203,30 @@ export async function mountMockPreparation(root, navigate) {
     const completedSubjects = new Set();
 
     let preparing = false;
+    let savingOffline = false;
+    saveOfflineButton.addEventListener("click", async () => {
+      if (!ready || preparing || savingOffline) return;
+      savingOffline = true;
+      saveOfflineButton.disabled = true;
+      startButton.disabled = true;
+      content.querySelector("#change-mock-year").disabled = true;
+      subjectList.querySelectorAll("[data-fetch-subject]").forEach((button) => { button.disabled = true; });
+      setButtonLoading(saveOfflineButton, true);
+      offlineStatus.textContent = "Checking offline exam and images…";
+      try {
+        await saveMockForOffline(selectedYear);
+        offlineStatus.textContent = "Saved for offline use on this device. You can start or resume the exam without a connection.";
+      } catch (error) {
+        offlineStatus.textContent = error instanceof Error ? error.message : "Could not save this mock for offline use.";
+      } finally {
+        savingOffline = false;
+        setButtonLoading(saveOfflineButton, false);
+        saveOfflineButton.disabled = !ready;
+        startButton.disabled = !ready;
+        content.querySelector("#change-mock-year").disabled = false;
+        subjectList.querySelectorAll("[data-fetch-subject]").forEach((button) => { button.disabled = false; });
+      }
+    });
     const existingExam = await getActiveExam();
     resumeButton.hidden = !existingExam;
     resumeButton.addEventListener("click", () => {
@@ -172,10 +242,6 @@ export async function mountMockPreparation(root, navigate) {
       startButton.disabled = true;
       setButtonLoading(startButton, true);
       try {
-        await apiRequest("/api/devices/authorize", {
-          method: "POST",
-          body: { label: navigator.userAgent.slice(0, 160) || "Browser" }
-        });
         const activeExam = await getActiveExam();
         if (activeExam) {
           window.GOODSCORES_EXAM_LOCKED = true;
@@ -220,7 +286,7 @@ export async function mountMockPreparation(root, navigate) {
       label.textContent = `${Math.min(record.questions.length, target)}/${target} questions cached for ${selectedYear}.`;
     };
 
-    async function prepareSubjects(subjectsToFetch, activeButton) {
+    async function prepareSubjects(subjectsToFetch, activeButton, refreshSubject = null) {
       const year = selectedYear;
       preparing = true;
       setButtonLoading(activeButton, true);
@@ -228,6 +294,8 @@ export async function mountMockPreparation(root, navigate) {
       progress.setAttribute("aria-busy", "true");
       ready = false;
       startButton.disabled = true;
+      saveOfflineButton.disabled = true;
+      offlineStatus.textContent = "";
       content.querySelector("#change-mock-year").disabled = true;
       subjectList.querySelectorAll("[data-fetch-subject]").forEach((button) => { button.disabled = true; });
       progress.textContent = `Preparing the ${year} mock…`;
@@ -235,7 +303,7 @@ export async function mountMockPreparation(root, navigate) {
       try {
         for (const subject of subjectsToFetch) {
           progress.textContent = `Preparing ${subject.name} for ${year}…`;
-          await ensureQuestionCount(subject.slug, year, QUESTION_TARGETS[subject.slug] ?? QUESTION_TARGETS.default, new Set());
+          await ensureQuestionCount(subject.slug, year, QUESTION_TARGETS[subject.slug] ?? QUESTION_TARGETS.default, new Set(), subject.slug === refreshSubject);
           completedSubjects.add(subject.slug);
           await updateCacheCount(subject.slug);
         }
@@ -286,20 +354,21 @@ export async function mountMockPreparation(root, navigate) {
         progress.classList.remove("is-loading");
         progress.removeAttribute("aria-busy");
         startButton.disabled = !ready;
+        saveOfflineButton.disabled = !ready;
         content.querySelector("#change-mock-year").disabled = false;
         subjectList.querySelectorAll("[data-fetch-subject]").forEach((button) => { button.disabled = false; });
       }
     }
 
     subjectList.querySelectorAll("[data-fetch-subject]").forEach((button) => {
-      button.addEventListener("click", () => {
+      button.addEventListener("click", async () => {
         const subject = profile.subjects.find((item) => item.slug === button.dataset.fetchSubject);
-        if (subject) prepareSubjects([subject, ...profile.subjects.filter((item) =>
-          item.slug !== subject.slug && !completedSubjects.has(item.slug))], button);
+        if (subject) await prepareSubjects([subject, ...profile.subjects.filter((item) =>
+          item.slug !== subject.slug && !completedSubjects.has(item.slug))], button, subject.slug);
       });
     });
 
-    prepareButton.addEventListener("click", () => {
+    prepareButton.addEventListener("click", async () => {
       selectedYear = Number(fullMockYear.value);
       completedSubjects.clear();
       yearStep.hidden = true;
@@ -309,7 +378,7 @@ export async function mountMockPreparation(root, navigate) {
         label.textContent = `Waiting to prepare ${selectedYear}…`;
       });
       content.querySelector("#cache-title").focus();
-      prepareSubjects(profile.subjects, prepareButton);
+      await prepareSubjects(profile.subjects, prepareButton);
     });
     content.querySelector("#change-mock-year").addEventListener("click", () => {
       ready = false;
@@ -326,22 +395,33 @@ export async function mountMockPreparation(root, navigate) {
       return;
     }
     loading.hidden = true;
-    showToast(error instanceof Error ? error.message : "Could not load mock preparation.");
+    if (offlineMode || !navigator.onLine) {
+      content.innerHTML = `<div class="card border-0 shadow-sm"><div class="card-body p-4">
+        <p class="eyebrow">Offline mock</p><h1 class="h3 fw-bold">This mock is not ready on this device</h1>
+        <p class="text-secondary">${escapeHtml(error instanceof Error ? error.message : "No downloaded question pack is available.")}</p>
+        <p>Offline mocks need a prepared year saved on this device before you disconnect.</p>
+        <a class="btn btn-primary" href="#/mock">Back to mocks</a>
+        <a class="btn btn-outline-secondary ms-2" href="#/dashboard">Back to home</a>
+      </div></div>`;
+      content.hidden = false;
+    } else {
+      showToast(error instanceof Error ? error.message : "Could not load mock preparation.");
+    }
   }
 }
 
-async function ensureQuestionCount(subjectSlug, year, target, usedIds) {
+async function ensureQuestionCount(subjectSlug, year, target, usedIds, refresh = false) {
   let record = await getQuestionSet(subjectSlug, year);
   let consecutiveNoGrowth = 0;
   const uniqueCount = () => record.questions.filter((question) => !usedIds.has(question.id)).length;
 
-  for (let attempt = 0; uniqueCount() < target && attempt < MAX_FETCH_ATTEMPTS; attempt += 1) {
-    const missing = Math.min(50, target - uniqueCount());
+  for (let attempt = 0; (uniqueCount() < target || (refresh && attempt === 0)) && attempt < MAX_FETCH_ATTEMPTS; attempt += 1) {
+    if (!navigator.onLine) break;
     let response;
     try {
       response = await apiRequest("/api/questions/fetch", {
         method: "POST",
-        body: { subjectSlug, year, limit: missing }
+        body: { subjectSlug, year, limit: target }
       });
     } catch (error) {
       if (error instanceof ApiError && error.status === 404 && [
@@ -354,7 +434,8 @@ async function ensureQuestionCount(subjectSlug, year, target, usedIds) {
     const merged = await mergeQuestionSet(subjectSlug, year, response.questions);
     record = merged.record;
     consecutiveNoGrowth = uniqueCount() === previousCount ? consecutiveNoGrowth + 1 : 0;
-    if (consecutiveNoGrowth >= 2 || response.returnedCount === 0) {
+    if (consecutiveNoGrowth >= 2 || response.returnedCount === 0
+      || (response.archiveComplete && consecutiveNoGrowth > 0)) {
       break;
     }
   }

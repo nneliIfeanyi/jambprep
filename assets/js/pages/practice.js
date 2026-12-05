@@ -1,7 +1,8 @@
-import { apiGet, apiRequest, ApiError, getApiBaseUrl } from "../api.js";
+import { apiGet, apiGetAudioBlob, apiRequest, ApiError, getApiBaseUrl } from "../api.js";
 import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
+import { saveLessonAudio } from "../questionCache.js";
 import { startGenerationProgress } from "../generationProgress.js";
 import Choices from "../vendor/choices.js";
 import { mountPracticeCbt } from "./practiceCbt.js";
@@ -93,7 +94,28 @@ function drawSlide(canvas, slide, number, total) {
   }
 }
 
+function showPracticeOffline(root) {
+  root.innerHTML = `<section class="container py-4 py-lg-5">
+    <div class="card border-0 shadow-sm"><div class="card-body p-4 p-md-5">
+      <p class="eyebrow">Offline mode</p>
+      <h1 class="h2 fw-bold">Practice needs an internet connection</h1>
+      <p class="text-secondary">AI lessons, new voice generation and subject practice are online features. Your saved study materials are still available on this device.</p>
+      <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-primary" href="#/saved/slides">Open saved slides</a>
+        <a class="btn btn-outline-success" href="#/saved/audio">Listen to saved voiceovers</a>
+        <a class="btn btn-outline-success" href="#/saved/questions">View bookmarked questions</a>
+        <a class="btn btn-outline-secondary" href="#/mock">Go to offline mocks</a>
+      </div>
+      <p class="small text-secondary mt-3 mb-0">Saved audio and slides are available only if they were saved on this device before going offline.</p>
+    </div></div>
+  </section>`;
+}
+
 export async function mountPractice(root, navigate) {
+  if (!navigator.onLine) {
+    showPracticeOffline(root);
+    return;
+  }
   root.innerHTML = `
     <section class="container py-4 py-lg-5">
       <div id="practice-loading" role="status">Loading practice and AI tutor…</div>
@@ -117,6 +139,12 @@ export async function mountPractice(root, navigate) {
               <form id="lesson-form">
                 <label class="form-label" id="subject-label" for="practice-subject">Subject</label><select class="form-select" id="practice-subject" required></select>
                 <label class="form-label" id="topic-label" for="practice-topic">Syllabus topic</label><select class="form-select" id="practice-topic" required></select>
+                <label class="form-label" for="lesson-tier">Lesson depth</label>
+                <select class="form-select" id="lesson-tier">
+                  <option value="standard">Standard lesson · 25 credits</option>
+                  <option value="comprehensive">Comprehensive lesson · 40 credits</option>
+                </select>
+                <p class="small text-secondary mt-2">Standard covers the essentials; comprehensive adds more depth, examples and exam pitfalls.</p>
                 <button class="btn btn-primary w-100" type="submit">Generate lesson · 25 credits</button>
               </form>
               <div id="lesson-generation-status" class="ai-generation-status mt-3" role="status" hidden></div>
@@ -177,6 +205,7 @@ export async function mountPractice(root, navigate) {
   const loading = root.querySelector("#practice-loading");
   const subject = root.querySelector("#practice-subject");
   const topic = root.querySelector("#practice-topic");
+  const tier = root.querySelector("#lesson-tier");
   const form = root.querySelector("#lesson-form");
   const lessonView = root.querySelector("#lesson-view");
   const canvas = root.querySelector("#lesson-slide");
@@ -259,6 +288,7 @@ export async function mountPractice(root, navigate) {
     expand.disabled = !explanationsReady || explanationBusy || lessonBusy || voiceBusy;
     ask.disabled = !explanationsReady || explanationBusy || lessonBusy || voiceBusy;
     clarificationQuestion.disabled = explanationBusy;
+    tier.disabled = explanationBusy || lessonBusy;
     form.querySelector('button[type="submit"]').disabled = explanationBusy || lessonBusy || !subject.value || !topic.value;
     for (const choices of [subjectChoices, topicChoices]) {
       if (!choices) continue;
@@ -336,8 +366,10 @@ export async function mountPractice(root, navigate) {
     for (const kind of ["slides", "audio"]) {
       const button = root.querySelector(`#save-${kind}`);
       const saved = getSavedItems(kind).some((item) => item.key === String(lesson.id));
-      button.textContent = saved ? `Saved ${kind}` : `Save ${kind}`;
-      button.disabled = saved;
+      button.textContent = kind === "audio"
+        ? saved ? "Download voiceover again" : "Save voiceover offline"
+        : saved ? "Saved slides" : "Save slides";
+      button.disabled = saved && kind === "slides";
       if (kind === "audio") button.hidden = !lesson.hasAudio;
     }
   }
@@ -385,6 +417,10 @@ export async function mountPractice(root, navigate) {
     });
     subject.addEventListener("change", populateTopics);
     topic.addEventListener("change", () => { pendingLesson = null; });
+    tier.addEventListener("change", () => {
+      pendingLesson = null;
+      form.querySelector('button[type="submit"]').textContent = `Generate lesson · ${tier.value === "comprehensive" ? 40 : 25} credits`;
+    });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const button = form.querySelector('button[type="submit"]');
@@ -395,7 +431,7 @@ export async function mountPractice(root, navigate) {
       stopLessonProgress = startGenerationProgress(lessonStatus, "Creating your lesson. Please keep this page open.", 60);
       try {
         pendingLesson ??= crypto.randomUUID();
-        const data = await apiRequest("/api/tutor/lessons", { method: "POST", body: { topicId: Number(topic.value), requestId: pendingLesson } });
+        const data = await apiRequest("/api/tutor/lessons", { method: "POST", body: { topicId: Number(topic.value), lessonTier: tier.value, requestId: pendingLesson } });
         pendingLesson = null;
         showLesson(data.lesson);
         await refreshCredits();
@@ -405,7 +441,7 @@ export async function mountPractice(root, navigate) {
         lessonBusy = false;
         updateExplanationControls();
         setButtonLoading(button, false);
-        button.textContent = "Generate lesson · 25 credits";
+        button.textContent = `Generate lesson · ${tier.value === "comprehensive" ? 40 : 25} credits`;
         stopLessonProgress();
         stopLessonProgress = null;
       }
@@ -471,17 +507,41 @@ export async function mountPractice(root, navigate) {
     });
     clarificationQuestion.addEventListener("input", () => clarificationQuestion.setCustomValidity(""));
     for (const kind of ["slides", "audio"]) {
-      root.querySelector(`#save-${kind}`).addEventListener("click", () => {
+      root.querySelector(`#save-${kind}`).addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        const selectedLesson = lesson;
+        if (kind === "audio") {
+          button.disabled = true;
+          setButtonLoading(button, true);
+        }
         try {
-          if (getSavedItems(kind).some((item) => item.key === String(lesson.id))) {
+          const existing = getSavedItems(kind).find((item) => item.key === String(selectedLesson.id));
+          if (existing && kind === "slides" && Array.isArray(existing.slides) && existing.slides.length) {
             updateSaveButtons();
             return;
           }
-          toggleSavedItem(kind, { key: String(lesson.id), title: lesson.title });
+          if (kind === "audio") {
+            const audio = await apiGetAudioBlob(`/api/tutor/lessons/${encodeURIComponent(selectedLesson.id)}/audio`);
+            await saveLessonAudio(selectedLesson.id, audio);
+            if (!existing) toggleSavedItem(kind, { key: String(selectedLesson.id), title: selectedLesson.title });
+          } else {
+            const savedSlides = {
+              key: String(selectedLesson.id),
+              title: selectedLesson.title,
+              slides: selectedLesson.slides
+            };
+            if (existing) toggleSavedItem(kind, existing);
+            toggleSavedItem(kind, savedSlides);
+          }
           updateSaveButtons();
-          showToast(`${kind === "slides" ? "Slides" : "Audio"} saved.`, "success");
+          showToast(`${kind === "slides" ? "Slides" : "Voiceover"} saved on this device.`, "success");
         } catch (error) {
           report(error);
+        } finally {
+          if (kind === "audio") {
+            button.disabled = false;
+            setButtonLoading(button, false);
+          }
         }
       });
     }
@@ -537,6 +597,10 @@ export async function mountPractice(root, navigate) {
     loading.hidden = true;
     content.hidden = false;
   } catch (error) {
+    if (error instanceof ApiError && error.status === 0) {
+      showPracticeOffline(root);
+      return;
+    }
     loading.textContent = "Could not load practice. Refresh the page to try again.";
     report(error);
   }

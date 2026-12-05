@@ -44,7 +44,7 @@ export function renderAuth(mode) {
                     <label class="form-label" for="referralCode">Referral code <span class="text-secondary">(optional)</span></label>
                     <input class="form-control" id="referralCode" name="referralCode" type="text" maxlength="24" pattern="[A-Za-z0-9-]{4,24}" value="${escapeHtml(referralCode)}" autocomplete="off">
                     <div class="form-text">Use a valid agent code at registration or checkout to get 1-year access for ₦2,900 instead of ₦4,500.</div>
-                  </div>` : `<div class="alert alert-info py-2" role="note">Agent accounts are separate from student accounts. Use an email address not already registered on GoodScores Prep.</div>`}
+                  </div>` : `<div class="alert alert-info py-2" role="note">Agent accounts are separate from student accounts. Use an email address not already registered on UTME GoodScores.</div>`}
                 ` : ""}
                 <div class="mb-3">
                   <label class="form-label" for="email">Email address</label>
@@ -70,7 +70,7 @@ export function renderAuth(mode) {
                     ? 'Already registered? <a href="#/login">Sign in</a>'
                     : isAgentLogin
                       ? 'New sales agent? <a href="#/agent/register">Register an agent account</a>'
-                      : 'New to GoodScores Prep? <a href="#/register">Create a student account</a>'}
+                      : 'New to UTME GoodScores? <a href="#/register">Create a student account</a>'}
               </p>
             </div>
           </div>

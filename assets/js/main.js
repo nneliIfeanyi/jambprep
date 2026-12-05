@@ -13,7 +13,7 @@ import { mountDemoPreparation } from "./pages/demoPreparation.js";
 import { mountPractice } from "./pages/practice.js";
 import { mountExamResult, mountExamRunner } from "./pages/examRunner.js";
 import { icon, showToast } from "./dom.js";
-import { getActiveExam, getMockProgress } from "./questionCache.js";
+import { getActiveExam, getMockProgress, getOfflineProfile, saveOfflineProfile } from "./questionCache.js";
 import { isInstalledPwa, mountInstallBanner } from "./pwa.js";
 import { applySavedTheme, mountStudentMenu } from "./studentMenu.js";
 import { mountCredits, mountSaved } from "./pages/saved.js";
@@ -38,7 +38,10 @@ const studentRoutes = new Set([
   "/mock/exam",
   "/mock/results"
 ]);
-const offlineStudentRoutes = new Set(["/mock/exam", "/mock/results"]);
+const offlineStudentRoutes = new Set([
+  "/dashboard", "/account", "/practice", "/mock", "/mock/prepare", "/mock/exam", "/mock/results",
+  "/saved/slides", "/saved/audio", "/saved/questions"
+]);
 const guestRoutes = new Set(["/login", "/register", "/agent/login", "/agent/register"]);
 applySavedTheme();
 
@@ -157,6 +160,9 @@ async function enforceRouteAccess(route) {
   if (!requiresStudent && !requiresAgent && !requiresGuest) {
     return true;
   }
+  if (offlineStudentRoutes.has(route) && !navigator.onLine && storedRoleAllowsOfflineExam()) {
+    return true;
+  }
 
   let profile;
   try {
@@ -166,7 +172,8 @@ async function enforceRouteAccess(route) {
       if (requiresGuest) {
         return true;
       }
-      if (offlineStudentRoutes.has(route) && storedRoleAllowsOfflineExam()) {
+      if (offlineStudentRoutes.has(route) && (error instanceof ApiError && error.status === 0)
+        && storedRoleAllowsOfflineExam()) {
         return true;
       }
       if (requiresAgent) {
@@ -211,11 +218,18 @@ async function enforceRouteAccess(route) {
     navigate("/agent");
     return false;
   }
+  if (requiresStudent && role === "student") {
+    try {
+      await saveOfflineProfile(profile);
+    } catch (error) {
+      showToast(error instanceof Error ? `Offline account details could not be saved: ${error.message}` : "Offline account details could not be saved.");
+    }
+  }
   return true;
 }
 
 function refreshHeaderAuthentication() {
-  if (getAuthNavigation().known) {
+  if (getAuthNavigation().known || !navigator.onLine) {
     return;
   }
   apiGet("/api/auth/me").catch((error) => {
@@ -268,7 +282,7 @@ function renderShell(route) {
     <div class="app-shell d-flex flex-column min-vh-100 ${studentShell ? "student-shell" : ""}">
       <header class="site-header navbar navbar-expand">
         <div class="container">
-          <a class="brand navbar-brand" href="#/" aria-label="GoodScores Prep home">
+          <a class="brand navbar-brand" href="#/" aria-label="UTME GoodScores home">
             <img class="header-app-icon" src="./assets/icons/app.svg" alt="" width="32" height="32">
             <span>${pageLabel}</span>
           </a>
@@ -286,11 +300,11 @@ function renderShell(route) {
         <div class="container">
           <div class="footer-content">
             <div>
-              <a class="brand brand-footer" href="#/" aria-label="GoodScores Prep home">
+              <a class="brand brand-footer" href="#/" aria-label="UTME GoodScores home">
                 <span class="brand-mark" aria-hidden="true">G</span>
-                <span>GoodScores <strong>Prep</strong></span>
+                <span>UTME <strong>GoodScores</strong></span>
               </a>
-              <p class="footer-intro"><strong>About GoodScores Prep</strong><br>GoodScores Prep helps students prepare for UTME with practice and mock exams.</p>
+              <p class="footer-intro"><strong>About UTME GoodScores</strong><br>UTME GoodScores helps students prepare for UTME with practice and mock exams.</p>
               <p class="footer-disclaimer">Independent exam preparation. Not affiliated with JAMB.</p>
             </div>
             <nav class="footer-links" aria-label="Footer navigation">
@@ -306,7 +320,7 @@ function renderShell(route) {
               <a href="https://wa.me/2347041184519" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>
             </nav>
           </div>
-          <div class="footer-bottom">&copy; ${new Date().getFullYear()} GoodScores Prep. All rights reserved.</div>
+          <div class="footer-bottom">&copy; ${new Date().getFullYear()} UTME GoodScores. All rights reserved.</div>
         </div>
       </footer>` : ""}
     </div>
@@ -400,8 +414,7 @@ async function renderPage(route, page) {
     return mountPractice(page, navigate);
   }
   if (route.startsWith("/saved/") && studentRoutes.has(route)) {
-    await mountSaved(page, route.slice("/saved/".length));
-    return;
+    return mountSaved(page, route.slice("/saved/".length));
   }
   if (route === "/credits/activity" || route === "/credits/purchase") {
     await mountCredits(page, route === "/credits/purchase", navigate);

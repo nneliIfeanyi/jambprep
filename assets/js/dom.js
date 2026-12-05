@@ -19,8 +19,10 @@ export function escapeHtml(value) {
 export function safeImageUrl(value) {
   if (typeof value !== "string" || value === "") return null;
   try {
-    const url = new URL(value);
-    return url.protocol === "https:" ? url.href : null;
+    const url = new URL(value, window.location.href);
+    return url.protocol === "https:"
+      || (url.origin === window.location.origin && url.pathname.includes("/offline-question-assets/"))
+      ? url.href : null;
   } catch {
     return null;
   }

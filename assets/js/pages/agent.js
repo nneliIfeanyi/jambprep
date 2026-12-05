@@ -8,6 +8,14 @@ const naira = (amount) => `₦${Number(amount).toLocaleString("en-NG", {
   maximumFractionDigits: 2
 })}`;
 
+const dateTime = (value) => {
+  if (!value) return "—";
+  const timestamp = /(?:Z|[+-][0-9]{2}:[0-9]{2})$/i.test(String(value)) ? value : `${value}Z`;
+  return new Date(timestamp).toLocaleString("en-NG", {
+    dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos"
+  });
+};
+
 export async function mountAgentDashboard(root, navigate) {
   root.innerHTML = `
     <section class="container py-5">
@@ -24,8 +32,23 @@ export async function mountAgentDashboard(root, navigate) {
   const content = root.querySelector("#agent-content");
 
   try {
-    const [data, profile] = await Promise.all([apiGet("/api/agent/performance"), apiGet("/api/auth/me")]);
+    const [data, profile, payouts] = await Promise.all([
+      apiGet("/api/agent/performance"),
+      apiGet("/api/auth/me"),
+      apiGet("/api/agent/payouts")
+    ]);
     const { agent, summary } = data;
+    const { eligibility, destination, requests, notifications } = payouts;
+    const requestOpen = requests.some((request) => ["submitted", "processing", "held"].includes(request.status));
+    const destinationFormDisabled = requestOpen ? "disabled" : "";
+    const destinationStatus = destination?.verificationStatus || "not submitted";
+    const eligibilityMessage = !destination
+      ? "Add your bank details. An admin must verify them before you can request payout."
+      : destination.verificationStatus !== "verified"
+        ? "Your bank details are awaiting admin verification. You can request payout after verification."
+        : eligibility.commissionCount < eligibility.minimumCommissions
+          ? `You need ${eligibility.minimumCommissions - eligibility.commissionCount} more earned commission${eligibility.minimumCommissions - eligibility.commissionCount === 1 ? "" : "s"} to meet the minimum.`
+          : "All eligible unpaid commissions will be included in one request.";
     content.innerHTML = `
       <div class="card border-0 shadow-sm">
         <div class="card-body p-4 p-md-5">
@@ -46,7 +69,32 @@ export async function mountAgentDashboard(root, navigate) {
             <div class="col-sm-6 col-lg-4"><div class="border rounded-3 p-3 h-100"><div class="small text-secondary">Pending</div><div class="h4 mb-0">${naira(summary.pendingNaira)}</div></div></div>
             <div class="col-sm-6 col-lg-4"><div class="border rounded-3 p-3 h-100"><div class="small text-secondary">Paid out</div><div class="h4 mb-0">${naira(summary.paidNaira)}</div></div></div>
           </div>
-          <div class="alert alert-info mt-4 mb-0" role="status">Commissions are recorded in the ledger. Payout approval and payment are handled separately.</div>
+          <section class="border rounded-3 p-3 p-md-4 mt-4" aria-labelledby="agent-payout-title">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+              <div><h2 class="h4 fw-bold mb-1" id="agent-payout-title">Payouts</h2>
+                <p class="text-secondary mb-0">Earned, unpaid and unreserved commissions: <strong>${formatNumber(eligibility.commissionCount)}</strong> · <strong>${naira(eligibility.amountNaira)}</strong></p>
+              </div>
+              <span class="badge text-bg-${destinationStatus === "verified" ? "success" : destinationStatus === "rejected" ? "danger" : "secondary"}">Bank details: ${escapeHtml(destinationStatus)}</span>
+            </div>
+            ${destination ? `<p class="small text-secondary mt-3 mb-2">${escapeHtml(destination.bankName)} · ${escapeHtml(destination.accountName)} · account ending ${escapeHtml(destination.accountNumberLast4)}${destination.verificationNote ? `<br>${escapeHtml(destination.verificationNote)}` : ""}</p>` : '<p class="small text-secondary mt-3 mb-2">No payout bank details have been submitted.</p>'}
+            <form id="agent-payout-destination-form" class="row g-2">
+              <div class="col-md-4"><label class="form-label" for="agent-bank-name">Bank name</label><input class="form-control" id="agent-bank-name" name="bankName" maxlength="120" required ${destinationFormDisabled} value="${escapeHtml(destination?.bankName || "")}"></div>
+              <div class="col-md-4"><label class="form-label" for="agent-account-name">Account name</label><input class="form-control" id="agent-account-name" name="accountName" maxlength="120" required ${destinationFormDisabled} value="${escapeHtml(destination?.accountName || "")}"></div>
+              <div class="col-md-4"><label class="form-label" for="agent-account-number">10-digit account number</label><input class="form-control" id="agent-account-number" name="accountNumber" type="password" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" autocomplete="off" required ${destinationFormDisabled}></div>
+              <div class="col-12"><button class="btn btn-outline-success" type="submit" ${destinationFormDisabled}>${destination ? "Submit changed bank details" : "Submit bank details"}</button><span class="small text-secondary ms-2">Account number is encrypted and never shown again.</span></div>
+            </form>
+            <div class="alert alert-info mt-3 mb-2" role="status">${escapeHtml(eligibilityMessage)}</div>
+            <button class="btn btn-success" id="agent-request-payout" type="button" ${eligibility.canRequest ? "" : "disabled"}>Request ${naira(eligibility.amountNaira)} (${formatNumber(eligibility.commissionCount)} commissions)</button>
+            ${requestOpen ? '<p class="small text-secondary mt-2 mb-0">Bank details are locked while a payout request is open.</p>' : ""}
+          </section>
+          <section class="mt-4" aria-labelledby="agent-payout-history-title">
+            <h2 class="h5 fw-bold" id="agent-payout-history-title">Payout request history</h2>
+            ${requests.length ? `<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Request</th><th>Status</th><th>Commissions</th><th>Amount</th><th>Submitted</th><th>Due / reference</th></tr></thead><tbody>${requests.map((request) => `<tr><td>#${formatNumber(request.id)}</td><td><span class="badge text-bg-${request.status === "paid" ? "success" : request.status === "rejected" ? "danger" : request.status === "held" ? "warning" : "secondary"}">${escapeHtml(request.status)}</span>${request.isOverdue ? '<div class="small text-danger">Overdue</div>' : ""}${request.rejectionReason ? `<div class="small text-danger">${escapeHtml(request.rejectionReason)}</div>` : ""}${request.holdReason ? `<div class="small text-warning-emphasis">${escapeHtml(request.holdReason)}</div>` : ""}</td><td>${formatNumber(request.commissionCount)}</td><td>${naira(request.amountNaira)}</td><td>${dateTime(request.submittedAt)}</td><td>${request.transferReference ? `Transfer: ${escapeHtml(request.transferReference)}` : dateTime(request.dueAt)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="text-secondary">No payout requests yet.</p>'}
+          </section>
+          <section class="mt-4" aria-labelledby="agent-notifications-title">
+            <h2 class="h5 fw-bold" id="agent-notifications-title">Payout notifications</h2>
+            ${notifications.length ? `<div class="list-group">${notifications.map((notice) => `<div class="list-group-item ${notice.readAt ? "" : "border-success"}"><div class="d-flex justify-content-between gap-2"><strong>${escapeHtml(notice.title)}</strong><small class="text-secondary">${dateTime(notice.createdAt)}</small></div><p class="mb-1">${escapeHtml(notice.message)}</p>${notice.readAt ? "" : `<button class="btn btn-sm btn-link p-0" type="button" data-agent-notification-read="${Number(notice.id)}">Mark as read</button>`}</div>`).join("")}</div>` : '<p class="text-secondary">No payout notifications.</p>'}
+          </section>
           <button class="btn btn-outline-secondary mt-4" id="agent-logout" type="button">${icon("log-out")} Sign out</button>
         </div>
       </div>
@@ -60,6 +108,53 @@ export async function mountAgentDashboard(root, navigate) {
     });
     content.addEventListener("goodscores:profile-updated", (event) => {
       content.querySelector("#agent-dashboard-title").textContent = `${event.detail.name}'s referral dashboard`;
+    });
+
+    content.querySelector("#agent-payout-destination-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const button = form.querySelector("[type='submit']");
+      const body = Object.fromEntries(new FormData(form).entries());
+      button.disabled = true;
+      setButtonLoading(button, true);
+      try {
+        await apiRequest("/api/agent/payout-destination", { method: "POST", body });
+        showToast("Bank details submitted for admin verification.", "success");
+        await mountAgentDashboard(root, navigate);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "Could not submit bank details.");
+        button.disabled = false;
+      } finally {
+        setButtonLoading(button, false);
+      }
+    });
+
+    content.querySelector("#agent-request-payout").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      if (!window.confirm(`Submit all ${eligibility.commissionCount} eligible commissions for ${naira(eligibility.amountNaira)}?`)) return;
+      button.disabled = true;
+      setButtonLoading(button, true);
+      try {
+        await apiRequest("/api/agent/payouts", { method: "POST", body: {} });
+        showToast("Payout request submitted.", "success");
+        await mountAgentDashboard(root, navigate);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "Could not submit the payout request.");
+        button.disabled = false;
+      } finally {
+        setButtonLoading(button, false);
+      }
+    });
+
+    content.querySelectorAll("[data-agent-notification-read]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        try {
+          await apiRequest(`/api/agent/notifications/${Number(button.dataset.agentNotificationRead)}/read`, { method: "POST", body: {} });
+          await mountAgentDashboard(root, navigate);
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : "Could not mark notification as read.");
+        }
+      });
     });
 
     root.querySelector("#copy-referral-link").addEventListener("click", async (event) => {

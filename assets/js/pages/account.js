@@ -4,9 +4,63 @@ import { escapeHtml, icon, showToast } from "../dom.js";
 import { isValidNewPassword } from "./auth.js";
 import { startPaystackCheckout } from "./payment.js";
 import { mountProfileDetails, renderProfileDetails } from "./profileDetails.js";
+import { getOfflineProfile, saveOfflineProfile } from "../questionCache.js";
 
 const SUPPORT_EMAIL = "support@goodscores.com.ng";
 const WHATSAPP_URL = "https://wa.me/2347041184519";
+
+function renderOfflineAccount(root, profile) {
+  const content = root.querySelector("#account-content");
+  const loading = root.querySelector("#account-loading");
+  const user = profile?.user;
+  if (!user || !user.name || !user.email) {
+    loading.hidden = true;
+    content.hidden = false;
+    content.innerHTML = `<div class="alert alert-info" role="status">
+      <h1 class="h4">Account details unavailable offline</h1>
+      <p class="mb-0">Connect to the internet once to save your account details on this device. Your saved mocks and study content remain available from their navigation pages.</p>
+    </div>`;
+    return;
+  }
+  const expiry = user.accessExpiresAt
+    ? new Date(`${user.accessExpiresAt.replace(" ", "T")}Z`) : null;
+  const active = expiry && !Number.isNaN(expiry.getTime()) && expiry > new Date();
+  const savedAt = Number.isSafeInteger(profile.updatedAt)
+    ? new Date(profile.updatedAt).toLocaleString() : "previously";
+  loading.hidden = true;
+  content.hidden = false;
+  content.innerHTML = `
+    <div class="alert alert-info" role="status">
+      <strong>You are offline.</strong> Showing account details last saved ${escapeHtml(savedAt)}.
+      Changes, payments, device management and support submissions need an internet connection.
+    </div>
+    <h1 class="h2 fw-bold">Account</h1>
+    <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
+      <h2 class="h5 fw-bold">Profile</h2>
+      <dl class="row mb-0">
+        <dt class="col-sm-4">Name</dt><dd class="col-sm-8">${escapeHtml(user.name)}</dd>
+        <dt class="col-sm-4">Email</dt><dd class="col-sm-8 text-break">${escapeHtml(user.email)}</dd>
+        <dt class="col-sm-4">WhatsApp</dt><dd class="col-sm-8">${escapeHtml(user.whatsappPhone || "Not added")}</dd>
+        <dt class="col-sm-4">Email status</dt><dd class="col-sm-8">${user.emailVerified ? "Verified" : "Not verified"}</dd>
+      </dl>
+    </div></section>
+    <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
+      <h2 class="h5 fw-bold">Selected subjects</h2>
+      <div class="d-flex flex-wrap gap-2">${profile.subjects.map(subject =>
+        `<span class="badge rounded-pill text-bg-light border">${escapeHtml(subject.name)}</span>`).join("")}</div>
+    </div></section>
+    <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
+      <h2 class="h5 fw-bold">Subscription</h2>
+      <p class="mb-0">${active
+        ? `Active until ${escapeHtml(expiry.toLocaleDateString())}`
+        : "No active full-mock subscription in the last saved account details."}</p>
+    </div></section>
+    <section class="card border-0 shadow-sm"><div class="card-body p-4">
+      <h2 class="h5 fw-bold">Support</h2>
+      <p>Support links open when an internet connection is available.</p>
+      <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>
+    </div></section>`;
+}
 
 export async function mountAccount(root, navigate, initialTab = null) {
   root.innerHTML = `
@@ -26,7 +80,22 @@ export async function mountAccount(root, navigate, initialTab = null) {
   };
 
   try {
-    const profile = await apiGet("/api/auth/me");
+    let profile;
+    if (!navigator.onLine) {
+      profile = await getOfflineProfile();
+      renderOfflineAccount(root, profile);
+      return;
+    }
+    try {
+      profile = await apiGet("/api/auth/me");
+      await saveOfflineProfile(profile);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 0)) throw error;
+      profile = await getOfflineProfile();
+      if (!profile) throw error;
+      renderOfflineAccount(root, profile);
+      return;
+    }
     if (!profile.user || !Array.isArray(profile.subjects)) {
       throw new Error("Could not load your account details.");
     }
@@ -112,7 +181,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
       <div id="account-panel-support" role="tabpanel" aria-labelledby="account-tab-support" tabindex="0" hidden>
           <section class="card border-0 shadow-sm mb-3" aria-labelledby="support-title">
             <div class="card-body p-4">
-              <h2 class="h5 fw-bold" id="support-title">GoodScores support</h2>
+              <h2 class="h5 fw-bold" id="support-title">UTME GoodScores support</h2>
               <p class="text-secondary">Need help with your account, subscription or a device? Contact our team.</p>
               <p><strong>Email</strong><br><a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p>
               <a class="btn btn-success" href="${WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>
@@ -125,15 +194,15 @@ export async function mountAccount(root, navigate, initialTab = null) {
               <form id="feedback-form">
                 <label class="form-label" for="feedback-message">Your feedback</label>
                 <textarea class="form-control" id="feedback-message" name="message" rows="5" minlength="10" maxlength="2000" required></textarea>
-                <p class="form-text">Your message, name and account email will be sent to GoodScores support by email. Please avoid sharing passwords or other sensitive information.</p>
+                <p class="form-text">Your message, name and account email will be sent to UTME GoodScores support by email. Please avoid sharing passwords or other sensitive information.</p>
                 <button class="btn btn-outline-success" type="submit">Send feedback</button>
               </form>
             </div>
           </section>
           <section class="card border-0 shadow-sm mb-3" aria-labelledby="about-title">
             <div class="card-body p-4">
-              <h2 class="h5 fw-bold" id="about-title">About GoodScores Prep</h2>
-              <p class="text-secondary">GoodScores Prep helps students prepare for UTME with practice and mock exams.</p>
+              <h2 class="h5 fw-bold" id="about-title">About UTME GoodScores</h2>
+              <p class="text-secondary">UTME GoodScores helps students prepare for UTME with practice and mock exams.</p>
               <p class="small text-secondary mb-0">Independent exam preparation. Not affiliated with JAMB.</p>
             </div>
           </section>

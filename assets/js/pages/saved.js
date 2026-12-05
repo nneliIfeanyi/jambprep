@@ -2,6 +2,7 @@ import { apiGet, ApiError } from "../api.js";
 import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, formatQuestionText, questionImage, showToast, watchQuestionImages } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
+import { getSavedLessonAudio } from "../questionCache.js";
 import { startPaystackCheckout } from "./payment.js";
 
 export async function mountSaved(root, kind) {
@@ -9,8 +10,11 @@ export async function mountSaved(root, kind) {
   root.innerHTML = `<section class="container py-4 py-lg-5"><h1 class="h2 fw-bold">${labels[kind]}</h1>
     <p class="text-secondary">Saved on this device for your account.</p><div id="saved-content" role="status">Loading…</div></section>`;
   const content = root.querySelector("#saved-content");
+  const audioUrls = new Set();
   watchQuestionImages(content);
-  function render() {
+  async function render() {
+    audioUrls.forEach(url => URL.revokeObjectURL(url));
+    audioUrls.clear();
     const items = getSavedItems(kind);
     if (kind === "questions") {
       content.innerHTML = items.length ? items.map((item, index) => {
@@ -25,28 +29,72 @@ export async function mountSaved(root, kind) {
           <button type="button" class="btn btn-outline-secondary btn-sm" data-remove="${index}">Remove bookmark</button>
         </div></article>`;
       }).join("") : '<p class="text-secondary">No bookmarked questions yet. Bookmark questions while reviewing a mock result.</p>';
+    } else if (kind === "slides") {
+      content.innerHTML = items.length ? items.map((item, index) => {
+        const slides = Array.isArray(item.slides) ? item.slides : [];
+        return `<article class="card border-0 shadow-sm mb-3"><div class="card-body">
+          <div class="d-flex justify-content-between align-items-start gap-3">
+            <h2 class="h5 fw-bold">${escapeHtml(item.title)}</h2>
+            <button type="button" class="btn btn-outline-secondary btn-sm flex-shrink-0" data-remove="${index}">Remove</button>
+          </div>
+          ${slides.length ? slides.map((slide, slideIndex) => `
+            <section class="border-top pt-3 mt-3">
+              <p class="small text-secondary mb-1">Slide ${slideIndex + 1} of ${slides.length}</p>
+              <h3 class="h6 fw-bold">${escapeHtml(slide.title || "Lesson slide")}</h3>
+              ${Array.isArray(slide.points) ? `<ul>${slide.points.map(point => `<li>${escapeHtml(point)}</li>`).join("")}</ul>` : ""}
+              ${slide.narration ? `<p class="text-secondary">${escapeHtml(slide.narration)}</p>` : ""}
+              ${slide.diagram && Array.isArray(slide.diagram.steps) && slide.diagram.steps.length
+                ? `<div class="alert alert-secondary mb-0"><strong>${escapeHtml(slide.diagram.caption || "How it works")}</strong><ol class="mb-0 mt-2">${slide.diagram.steps.map(step => `<li>${escapeHtml(step)}</li>`).join("")}</ol></div>`
+                : ""}
+            </section>`).join("") : `<p class="text-secondary mb-0">These slides were saved before offline reading was available. Connect online, open the lesson, and save its slides again.</p>`}
+        </div></article>`;
+      }).join("") : '<p class="text-secondary">No slides saved yet. Save lesson slides while online to read them offline.</p>';
     } else {
-      content.innerHTML = items.length ? `<div class="list-group mb-4">${items.map((item, index) => `
-        <div class="list-group-item d-flex justify-content-between align-items-center gap-3">
-          <a href="#/practice?lesson=${encodeURIComponent(item.key)}">${escapeHtml(item.title)}</a>
-          <button type="button" class="btn btn-outline-secondary btn-sm" data-remove="${index}">Remove</button>
-        </div>`).join("")}</div>` : `<p class="text-secondary">No ${kind === "slides" ? "slides" : "audio"} saved yet.</p>`;
+      content.innerHTML = items.length ? items.map((item, index) => `
+        <article class="card border-0 shadow-sm mb-3"><div class="card-body">
+          <div class="d-flex justify-content-between align-items-center gap-3">
+            <h2 class="h6 fw-bold mb-0">${escapeHtml(item.title)}</h2>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-remove="${index}">Remove</button>
+          </div>
+          <audio class="w-100 mt-3" controls preload="metadata" data-saved-audio="${index}" aria-label="Saved voiceover: ${escapeHtml(item.title)}"></audio>
+          <p class="small text-secondary mt-2 mb-0" data-audio-status="${index}" role="status">Loading saved voiceover…</p>
+        </div></article>`).join("") : '<p class="text-secondary">No voiceovers saved yet. Save a generated voiceover while online to listen offline.</p>';
+      await Promise.all(items.map(async (item, index) => {
+        const player = content.querySelector(`[data-saved-audio="${index}"]`);
+        const status = content.querySelector(`[data-audio-status="${index}"]`);
+        try {
+          const audio = await getSavedLessonAudio(item.key);
+          if (audio) {
+            const url = URL.createObjectURL(audio);
+            audioUrls.add(url);
+            player.src = url;
+            status.textContent = "Available offline on this device.";
+          } else {
+            player.hidden = true;
+            status.textContent = "This voiceover is not downloaded on this device. Connect online, open the lesson, then save its voiceover for offline listening.";
+          }
+        } catch (error) {
+          player.hidden = true;
+          status.textContent = error instanceof Error ? error.message : "Could not load the saved voiceover.";
+        }
+      }));
     }
     content.querySelectorAll("[data-remove]").forEach((button) => button.addEventListener("click", () => {
       try {
         toggleSavedItem(kind, items[Number(button.dataset.remove)]);
-        render();
+        void render().catch(error => showToast(error instanceof Error ? error.message : "Could not reload saved items."));
       } catch (error) {
         showToast(error instanceof Error ? error.message : "Could not remove the saved item.");
       }
     }));
   }
   try {
-    render();
+    await render();
   } catch (error) {
     content.textContent = "Could not load saved items.";
     showToast(error instanceof Error ? error.message : "Could not load saved items.");
   }
+  return () => audioUrls.forEach(url => URL.revokeObjectURL(url));
 }
 
 export async function mountCredits(root, purchase, navigate) {

@@ -9,7 +9,7 @@ export function mountPracticeCbt(root, catalog, navigate) {
     <details class="card border-0 shadow-sm mb-4 practice-section">
       <summary class="practice-section-toggle"><span class="h5 fw-bold mb-0">CBT Practise</span></summary>
       <div class="card-body px-4 pb-4 pt-0">
-      <p class="text-secondary">Generate original UTME-style questions for one subject and topic. Generation is free while your AI credit balance is at least 50; no credits are deducted.</p>
+      <p class="text-secondary">Generate challenging, original UTME-style questions that emphasize application and reasoning for one subject and topic. Generation is free while your AI credit balance is at least 50; no credits are deducted.</p>
       <form id="cbt-form">
         <div class="row g-3">
           <div class="col-md-6"><label class="form-label" for="cbt-subject">Subject</label><select class="form-select" id="cbt-subject" required></select></div>

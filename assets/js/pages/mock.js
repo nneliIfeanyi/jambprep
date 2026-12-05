@@ -1,7 +1,13 @@
 import { ApiError, apiGet, apiRequest } from "../api.js";
 import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, showToast } from "../dom.js";
-import { createActiveExam, getActiveExam, getCachedMockProgress, getExamResult } from "../questionCache.js";
+import {
+  createActiveExam,
+  getActiveExam,
+  getCachedMockProgress,
+  getExamResult,
+  getOfflineProfile
+} from "../questionCache.js";
 
 function hasActiveAccess(expiry) {
   if (typeof expiry !== "string") return false;
@@ -10,17 +16,38 @@ function hasActiveAccess(expiry) {
 }
 
 export async function mountMock(root, navigate) {
-  const profile = await apiGet("/api/auth/me");
+  let profile;
+  let offlineMode = !navigator.onLine;
+  if (offlineMode) {
+    profile = await getOfflineProfile();
+  } else {
+    try {
+      profile = await apiGet("/api/auth/me");
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 0)) throw error;
+      profile = await getOfflineProfile();
+      if (!profile) throw error;
+      offlineMode = true;
+    }
+  }
+  if (!profile?.user) {
+    root.innerHTML = `<section class="container py-5"><div class="alert alert-info" role="status">
+      <h1 class="h4">Mock access needs an online sign-in first</h1>
+      <p class="mb-0">Reconnect and open this app while signed in to save your account and prepare question packs for offline use.</p>
+    </div></section>`;
+    return;
+  }
   if (!profile.user || (profile.user.accessExpiresAt !== null && typeof profile.user.accessExpiresAt !== "string")) {
     throw new Error("Could not load your subscription status.");
   }
   const active = hasActiveAccess(profile.user.accessExpiresAt);
   const demoEligible = profile.user.accessExpiresAt === null;
   root.innerHTML = `<section class="container py-5"><div class="card border-0 shadow-sm"><div class="card-body p-4 p-md-5">
+    ${offlineMode ? '<div class="alert alert-info" role="status"><strong>Offline mode.</strong> Mocks run without a server only after their questions have been prepared and saved on this device.</div>' : ""}
     <p class="eyebrow">Mock exams</p><h1 class="h2 fw-bold">Simulate the real exam</h1>
     <p class="text-secondary">Prepare your four subjects and take a two-hour timed mock.</p>
     ${active ? '<a class="btn btn-primary" href="#/mock/prepare">Prepare a mock</a>' : '<p>Activate your subscription to prepare a full mock.</p><a class="btn btn-primary" href="#/account?tab=subscription">Manage subscription</a>'}
-    ${demoEligible ? '<a class="btn btn-outline-success ms-sm-2 mt-2 mt-sm-0" href="#/mock/demo">Try a 7-question demo</a>' : ""}
+    ${demoEligible && !offlineMode ? '<a class="btn btn-outline-success ms-sm-2 mt-2 mt-sm-0" href="#/mock/demo">Try a 7-question demo</a>' : ""}
     <section class="mt-4" aria-labelledby="recent-mocks-heading">
       <h2 class="h5 fw-bold" id="recent-mocks-heading">Recent mocks</h2>
       <p class="small text-secondary">Retake completed mocks using questions saved on this device. A retake starts a new two-hour attempt.</p>
@@ -46,19 +73,21 @@ export async function mountMock(root, navigate) {
         button.disabled = true;
         setButtonLoading(button, true);
         try {
-          const currentProfile = await apiGet("/api/auth/me", { refresh: true });
-          if (!currentProfile.user || currentProfile.user.id !== profile.user.id) {
-            throw new Error("Your account has changed. Reload the page before retaking a mock.");
+          if (!offlineMode) {
+            const currentProfile = await apiGet("/api/auth/me", { refresh: true });
+            if (!currentProfile.user || currentProfile.user.id !== profile.user.id) {
+              throw new Error("Your account has changed. Reload the page before retaking a mock.");
+            }
+            if (!hasActiveAccess(currentProfile.user.accessExpiresAt)) {
+              showToast("Activate your subscription to retake a mock.");
+              navigate("/account?tab=subscription");
+              return;
+            }
+            await apiRequest("/api/devices/authorize", {
+              method: "POST",
+              body: { label: navigator.userAgent.slice(0, 160) || "Browser" }
+            });
           }
-          if (!hasActiveAccess(currentProfile.user.accessExpiresAt)) {
-            showToast("Activate your subscription to retake a mock.");
-            navigate("/account?tab=subscription");
-            return;
-          }
-          await apiRequest("/api/devices/authorize", {
-            method: "POST",
-            body: { label: navigator.userAgent.slice(0, 160) || "Browser" }
-          });
           const activeExam = await getActiveExam();
           if (activeExam) {
             showToast("Resume your active exam before starting another.");

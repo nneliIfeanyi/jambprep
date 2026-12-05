@@ -7,8 +7,11 @@ import { getSavedItems } from "./savedItems.js";
 const THEME_KEY = "goodscores-prep:theme";
 
 export function applySavedTheme() {
+  document.documentElement.dataset.bsTheme = "dark";
   try {
-    document.documentElement.dataset.bsTheme = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+    if (localStorage.getItem(THEME_KEY) === "light") {
+      document.documentElement.dataset.bsTheme = "light";
+    }
   } catch (error) {
     console.error("Could not read the theme preference.", error);
   }
@@ -33,13 +36,13 @@ export function mountStudentMenu(shell, refreshPage) {
       <a class="student-menu-item" href="#/saved/slides">${icon("book-open")}<span>Saved slides</span><span class="student-menu-badge" data-count="slides">…</span></a>
       <a class="student-menu-item" href="#/saved/audio">${icon("circle-play")}<span>Saved audio</span><span class="student-menu-badge" data-count="audio">…</span></a>
       <a class="student-menu-item" href="#/saved/questions">${icon("save")}<span>Bookmarked questions</span><span class="student-menu-badge" data-count="questions">…</span></a>
-      <div class="student-menu-item"><span>Dark theme</span><div class="form-check form-switch mb-0"><input class="form-check-input" id="menu-theme" type="checkbox" role="switch" aria-label="Dark theme"></div></div>
+      <div class="student-menu-item"><span>Use light theme</span><div class="form-check form-switch mb-0"><input class="form-check-input" id="menu-theme" type="checkbox" role="switch" aria-label="Use light theme"></div></div>
     </div>
     <p class="small text-secondary mt-3">Saved selections and bookmarks stay on this device.</p>`;
   const theme = dialog.querySelector("#menu-theme");
-  theme.checked = document.documentElement.dataset.bsTheme === "dark";
+  theme.checked = document.documentElement.dataset.bsTheme === "light";
   theme.addEventListener("change", () => {
-    const value = theme.checked ? "dark" : "light";
+    const value = theme.checked ? "light" : "dark";
     try {
       localStorage.setItem(THEME_KEY, value);
       document.documentElement.dataset.bsTheme = value;
@@ -72,6 +75,10 @@ export function mountStudentMenu(shell, refreshPage) {
   }
   async function loadCredits() {
     const badge = dialog.querySelector("#menu-credits");
+    if (!navigator.onLine) {
+      badge.textContent = "Offline";
+      return;
+    }
     badge.textContent = "…";
     try {
       const data = await apiGet("/api/tutor/credits");

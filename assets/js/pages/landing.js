@@ -112,12 +112,12 @@ export function renderLanding(authNavigation) {
       </div>
       <div class="faq-list">
         <details class="faq-item">
-          <summary>What can I practise on GoodScores Prep?</summary>
+          <summary>What can I practise on UTME GoodScores?</summary>
           <div class="faq-answer">Study syllabus topics with AI lessons, or take an AI-generated CBT practice for one subject. Choose 20–60 questions, a 10–60 minute timer, and a topic or subtopic. Practice generation is free and requires at least 50 AI credits in your balance.</div>
         </details>
         <details class="faq-item">
           <summary>Are mock exam questions official JAMB questions?</summary>
-          <div class="faq-answer"><strong>Yes. Year-based mock exams use official historical JAMB UTME questions from past exam years.</strong> These are separate from AI subject-practice questions, which are original, generated with syllabus guidance, and are not official JAMB questions. AI content can be inaccurate, so check it against trusted study materials. GoodScores Prep is an independent preparation service, not affiliated with JAMB.</div>
+          <div class="faq-answer"><strong>Yes. Year-based mock exams use official historical JAMB UTME questions from past exam years.</strong> These are separate from AI subject-practice questions, which are original, generated with syllabus guidance, and are not official JAMB questions. AI content can be inaccurate, so check it against trusted study materials. UTME GoodScores is an independent preparation service, not affiliated with JAMB.</div>
         </details>
         <details class="faq-item">
           <summary>What does one-year mock access include?</summary>
@@ -129,7 +129,7 @@ export function renderLanding(authNavigation) {
         </details>
         <details class="faq-item">
           <summary>How do AI credits work?</summary>
-          <div class="faq-answer">New student accounts receive 100 free AI credits on registration. An AI lesson costs 25 credits, a voiceover costs 45, and a slide explanation costs 10. AI practice generation is free but requires at least 50 credits available. Additional credit packages are available in your account.</div>
+          <div class="faq-answer">New student accounts receive 100 free AI credits on registration. A standard AI lesson costs 25 credits, a comprehensive lesson costs 40, a voiceover costs 45, and a slide explanation costs 10. AI practice generation is free but requires at least 50 credits available. Additional credit packages are available in your account.</div>
         </details>
       </div>
     </section>

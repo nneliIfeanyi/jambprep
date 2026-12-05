@@ -24,16 +24,24 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
       if (!elements.has(selector)) elements.set(selector, element());
       const result = elements.get(selector);
       if (selector === "#lesson-slide") result.getContext = () => canvasContext;
+      if (selector === "#lesson-tier" && result.value === "1") result.value = "standard";
       return result;
     }
   };
   const lesson = { id: 8, title: "Cells", hasAudio: true, slides: slides ?? [{ title: "Cells", points: ["A point"], diagram: { steps: [] }, narration: "Notes" }] };
-  const context = vm.createContext({ URLSearchParams, window: { location: { hash: lessonId ? `#/practice?lesson=${lessonId}` : "#/practice" } }, console });
+  const context = vm.createContext({
+    URLSearchParams,
+    navigator: { onLine: true },
+    crypto: { randomUUID: () => "11111111-1111-4111-8111-111111111111" },
+    window: { location: { hash: lessonId ? `#/practice?lesson=${lessonId}` : "#/practice" } },
+    console
+  });
   const mocks = {
     "../buttonLoading.js": { setButtonLoading: (target, loading) => { target.loading = loading; } },
     "../api.js": {
       ApiError: class ApiError extends Error {},
       getApiBaseUrl: () => "https://example.test",
+      apiGetAudioBlob: async () => ({ type: "audio/mpeg" }),
       apiGet: async (path) => {
         if (path === "/api/tutor/catalog") return { documents: [{ id: 1, name: "Biology" }], topics: [{ id: 1, document_id: 1, section: "Life", title: "Cells" }] };
         if (path === "/api/tutor/credits") return { balance: 100 };
@@ -41,10 +49,11 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
         if (path.startsWith("/api/tutor/lessons/")) return { lesson };
         throw new Error(`Unexpected API request: ${path}`);
       },
-      apiRequest: async () => ({ lesson })
+      apiRequest: async (path, options) => { calls.push([path, options.body]); return { lesson }; }
     },
     "../dom.js": { escapeHtml: (value) => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]), icon: () => "", showToast: (message, type) => calls.push([message, type]) },
     "../generationProgress.js": { startGenerationProgress: () => () => {} },
+    "../questionCache.js": { saveLessonAudio: async () => {} },
     "../savedItems.js": {
       getSavedItems: (kind) => {
         if (storageFails) throw vm.runInContext('new Error("Storage unavailable")', context);
@@ -80,27 +89,48 @@ test("lesson section starts collapsed but opens when following a saved lesson li
   assert.equal(linked.elements.get("#lesson-section").open, true);
 });
 
-test("saving slides and audio shows confirmation and never removes them from practice", async () => {
+test("lesson tier selection is sent with the request", async () => {
+  const { root, elements, calls } = await setup();
+  assert.match(root.innerHTML, /Comprehensive lesson · 40 credits/);
+  const tier = elements.get("#lesson-tier");
+  tier.value = "comprehensive";
+  tier.change();
+  await elements.get("#lesson-form").submit({ preventDefault() {} });
+  const request = calls.find(([path]) => path === "/api/tutor/lessons");
+  assert.equal(request[1].lessonTier, "comprehensive");
+  assert.equal(request[1].topicId, 1);
+});
+
+test("saving slides and audio keeps offline copies and never removes them from practice", async () => {
   const { root, elements, saved, calls } = await setup({ lessonId: "8" });
   assert.match(root.innerHTML, /<div class="d-flex flex-wrap gap-2 mt-3">\s*<button[^>]+id="save-slides"[^>]*>Save slides<\/button>\s*<button[^>]+id="export-pptx"[^>]*>Download PowerPoint<\/button>\s*<button[^>]+id="generate-voice"/);
-  for (const kind of ["slides", "audio"]) {
-    const button = elements.get(`#save-${kind}`);
-    button.click();
-    assert.equal(button.textContent, `Saved ${kind}`);
-    assert.equal(button.disabled, true);
-    button.click();
-    assert.equal(saved[kind].length, 1);
-  }
-  assert.deepEqual(calls, [["Slides saved.", "success"], ["Audio saved.", "success"]]);
+  const slidesButton = elements.get("#save-slides");
+  await slidesButton.click({ currentTarget: slidesButton });
+  assert.equal(slidesButton.textContent, "Saved slides");
+  assert.equal(slidesButton.disabled, true);
+  assert.equal(saved.slides.length, 1);
+  assert.equal(saved.slides[0].slides.length, 1);
+
+  const audioButton = elements.get("#save-audio");
+  await audioButton.click({ currentTarget: audioButton });
+  assert.equal(audioButton.textContent, "Download voiceover again");
+  assert.equal(saved.audio.length, 1);
+  await audioButton.click({ currentTarget: audioButton });
+  assert.equal(saved.audio.length, 1);
+  assert.deepEqual(calls, [
+    ["Slides saved on this device.", "success"],
+    ["Voiceover saved on this device.", "success"],
+    ["Voiceover saved on this device.", "success"]
+  ]);
 });
 
 test("already saved items remain saved and storage errors are reported", async () => {
   const { elements, saved } = await setup({ lessonId: "8", initialSaved: { slides: [{ key: "8" }] } });
   assert.equal(elements.get("#save-slides").disabled, true);
-  elements.get("#save-slides").click();
+  await elements.get("#save-slides").click({ currentTarget: elements.get("#save-slides") });
   assert.equal(saved.slides.length, 1);
   const failure = await setup({ lessonId: "8", storageFails: true });
-  failure.elements.get("#save-slides").click();
+  await failure.elements.get("#save-slides").click({ currentTarget: failure.elements.get("#save-slides") });
   assert(failure.calls.some(([message]) => message === "Storage unavailable"));
 });
 
