@@ -50,23 +50,23 @@ export async function mountMock(root, navigate) {
     ${demoEligible && !offlineMode ? '<a class="btn btn-outline-success ms-sm-2 mt-2 mt-sm-0" href="#/mock/demo">Try a 7-question demo</a>' : ""}
     <section class="mt-4" aria-labelledby="recent-mocks-heading">
       <h2 class="h5 fw-bold" id="recent-mocks-heading">Recent mocks</h2>
-      <p class="small text-secondary">Retake completed mocks using questions saved on this device. A retake starts a new two-hour attempt.</p>
+      <p class="small text-secondary">Retake completed or cancelled mocks using questions saved on this device. A retake starts a new two-hour attempt.</p>
       <div id="recent-mocks"><span role="status">Loading recent mocks…</span></div>
     </section>
   </div></div></section>`;
 
   const recentContainer = root.querySelector("#recent-mocks");
   try {
-    const progress = await getCachedMockProgress(profile.user.id);
+    const progress = await getCachedMockProgress(profile.user.id, { includeCancelled: true });
     const recent = (progress?.results ?? [])
       .filter((result) => progress.localIds.has(result.id))
       .sort((a, b) => b.submittedAt - a.submittedAt)
       .slice(0, 5);
     recentContainer.innerHTML = recent.length ? `<ul class="list-group list-group-flush">${recent.map((result) => `
       <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <span>${escapeHtml(String(result.year))} mock · ${escapeHtml(new Date(result.submittedAt).toLocaleDateString())} · ${escapeHtml(String(result.score))}/${escapeHtml(String(result.total))}</span>
+        <span>${escapeHtml(String(result.year))} mock · ${escapeHtml(new Date(result.submittedAt).toLocaleDateString())} · ${result.finishReason === "cancelled" ? "Attempted · Cancelled" : `${escapeHtml(String(result.score))}/${escapeHtml(String(result.total))}`}</span>
         ${active ? `<button class="btn btn-outline-success btn-sm" type="button" data-retake-id="${escapeHtml(result.id)}">Retake mock</button>` : '<span class="small text-secondary">Activate subscription to retake</span>'}
-      </li>`).join("")}</ul>` : '<p class="text-secondary mb-0">No completed mocks saved on this device yet.</p>';
+      </li>`).join("")}</ul>` : '<p class="text-secondary mb-0">No mocks saved on this device yet.</p>';
 
     recentContainer.querySelectorAll("[data-retake-id]").forEach((button) => {
       button.addEventListener("click", async () => {

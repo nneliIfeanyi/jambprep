@@ -456,7 +456,10 @@ but missing images may not appear offline.
 
 The timed runner starts only when the user starts a prepared mock. It lasts two
 hours, saves answers and results on the device, and includes a four-operation
-calculator. Mock and demo exams can be taken in the browser or installed PWA.
+calculator. Full mocks show an English-first subject selector and a separate
+question map for each subject; students can switch subjects in any order.
+The map shows the actual number available if some questions are missing.
+Mock and demo exams can be taken in the browser or installed PWA.
 The install banner can reappear when the dashboard or Mock page loads after it
 is dismissed, provided the browser offers installation again. Cancelling the
 browser's own install dialog consumes that offer; the browser decides whether
@@ -469,6 +472,9 @@ is device-local and depends on the device clock. Untimed demos retain their
 existing automatic submission when the app is left or hidden.
 
 The Mock page lists the five most recent full mocks saved on this device.
+Cancelling a full mock requires confirmation, does not submit a score, and
+saves it locally as an attempted, cancelled mock that can be retaken. If the
+deadline has already passed, the attempt is submitted instead.
 With an active subscription, Retake mock starts a new two-hour attempt using
 the same saved questions without fetching them again. Account and device
 authorization still require the API. Results saved only on another device

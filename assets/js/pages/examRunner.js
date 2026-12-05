@@ -56,6 +56,7 @@ export async function mountExamRunner(root) {
         </div>
       </div>
 
+      ${activeExam.mode === "full" ? '<div class="d-flex flex-wrap gap-2 mb-3" id="subject-tabs" role="group" aria-label="Choose a subject"></div>' : ""}
       <div class="row g-3">
         <div class="col-lg-8">
           <section class="card border-0 shadow-sm h-100" aria-labelledby="question-title">
@@ -81,6 +82,7 @@ export async function mountExamRunner(root) {
               </div>
               <div class="question-map" id="question-map" role="group" aria-label="Go to question"></div>
               <button class="btn btn-danger w-100 mt-3" id="finish-exam" type="button">${icon("file-check-2")} Submit exam</button>
+              ${activeExam.mode === "full" ? '<button class="btn btn-outline-secondary w-100 mt-2" id="cancel-exam" type="button">Cancel mock</button>' : ""}
               <p class="small text-secondary mt-2 mb-0">${activeExam.mode !== "demo"
                 ? "You can leave and return, but the timer keeps running."
                 : "Leaving or hiding the app submits this demo."}</p>
@@ -131,6 +133,17 @@ export async function mountExamRunner(root) {
           </div>
         </div>
       </dialog>
+      ${activeExam.mode === "full" ? `
+      <dialog class="exam-confirm" id="cancel-confirmation" aria-labelledby="cancel-confirmation-title" aria-describedby="cancel-confirmation-message">
+        <div class="p-4">
+          <h2 class="h5 fw-bold" id="cancel-confirmation-title">Cancel mock?</h2>
+          <p class="text-secondary" id="cancel-confirmation-message">This attempt will not be scored. You can retake the mock from this device.</p>
+          <div class="d-flex justify-content-end gap-2">
+            <button class="btn btn-outline-secondary" id="keep-exam" type="button" autofocus>Keep practicing</button>
+            <button class="btn btn-danger" id="confirm-cancel-exam" type="button">Cancel mock</button>
+          </div>
+        </div>
+      </dialog>` : ""}
     `;
 
     const timer = content.querySelector("#exam-timer");
@@ -140,8 +153,24 @@ export async function mountExamRunner(root) {
     const progress = content.querySelector("#question-progress");
     const answeredCount = content.querySelector("#answered-count");
     const finishButton = content.querySelector("#finish-exam");
+    const cancelButton = content.querySelector("#cancel-exam");
     let exam = activeExam;
-    let currentIndex = 0;
+    const subjects = [];
+    if (exam.mode === "full") {
+      exam.questions.forEach((question, index) => {
+        const key = question.subjectSlug || question.subjectName || "other";
+        let subject = subjects.find((item) => item.key === key);
+        if (!subject) {
+          subject = { key, name: question.subjectName || question.subjectSlug || "Other", indices: [] };
+          subjects.push(subject);
+        }
+        subject.indices.push(index);
+      });
+      subjects.sort((a, b) => Number(b.key === "english") - Number(a.key === "english"));
+    }
+    let currentIndex = subjects.length ? subjects[0].indices[0] : 0;
+    const navigationOrder = subjects.length ? subjects.flatMap((subject) => subject.indices) : exam.questions.map((_, index) => index);
+    let renderedSubject = null;
     let finishPromise = null;
     let timerInterval = null;
     let calculatorValue = "0";
@@ -170,15 +199,35 @@ export async function mountExamRunner(root) {
 
     const renderQuestionMap = () => {
       const answered = new Set(Object.keys(exam.answers));
-      answeredCount.textContent = `${answered.size} answered`;
-      questionMap.innerHTML = exam.questions.map((question, index) => {
+      const currentSubject = subjects.find((subject) => subject.indices.includes(currentIndex));
+      const indices = currentSubject ? currentSubject.indices : exam.questions.map((_, index) => index);
+      const answeredInSubject = indices.filter((index) => answered.has(String(exam.questions[index].id))).length;
+      answeredCount.textContent = currentSubject ? `${answeredInSubject}/${indices.length} answered` : `${answered.size} answered`;
+      if (currentSubject && currentSubject !== renderedSubject) {
+        const tabs = content.querySelector("#subject-tabs");
+        renderedSubject = currentSubject;
+        tabs.innerHTML = subjects.map((subject, index) => `
+          <button class="btn ${subject === currentSubject ? "btn-primary" : "btn-outline-primary"}" type="button" data-subject-index="${index}" aria-pressed="${subject === currentSubject}">${escapeHtml(subject.name)}</button>
+        `).join("");
+        tabs.querySelectorAll("[data-subject-index]").forEach((button) => {
+          button.addEventListener("click", () => {
+            const index = Number(button.dataset.subjectIndex);
+            currentIndex = subjects[index].indices[0];
+            renderQuestion();
+            tabs.querySelector(`[data-subject-index="${index}"]`).focus({ preventScroll: true });
+          });
+        });
+      }
+      questionMap.innerHTML = indices.map((index, subjectIndex) => {
+        const question = exam.questions[index];
         const isCurrent = index === currentIndex;
         const isAnswered = answered.has(String(question.id));
         const classes = isCurrent
           ? "btn btn-primary"
           : isAnswered ? "btn btn-success" : "btn btn-outline-secondary";
         const status = isCurrent ? ", current" : isAnswered ? ", answered" : ", unanswered";
-        return `<button class="${classes}" type="button" data-question-index="${index}" aria-label="Question ${index + 1}${status}" ${isCurrent ? 'aria-current="true"' : ""}>${index + 1}</button>`;
+        const number = currentSubject ? subjectIndex + 1 : index + 1;
+        return `<button class="${classes}" type="button" data-question-index="${index}" aria-label="Question ${number}${status}" ${isCurrent ? 'aria-current="true"' : ""}>${number}</button>`;
       }).join("");
       questionMap.querySelectorAll("[data-question-index]").forEach((button) => {
         button.addEventListener("click", () => {
@@ -194,9 +243,12 @@ export async function mountExamRunner(root) {
         .filter(([key, value]) => key !== "e" || value.trim() !== "");
       const selectedAnswer = exam.answers[String(question.id)] ?? "";
       const subjectName = question.subjectName || question.subjectSlug || "UTME";
-      progress.textContent = `${subjectName} · Question ${currentIndex + 1} of ${exam.questions.length}`;
+      const currentSubject = subjects.find((subject) => subject.indices.includes(currentIndex));
+      const number = currentSubject ? currentSubject.indices.indexOf(currentIndex) + 1 : currentIndex + 1;
+      const total = currentSubject ? currentSubject.indices.length : exam.questions.length;
+      progress.textContent = `${subjectName} · Question ${number} of ${total}`;
       questionPanel.innerHTML = `
-        <h2 class="h5 fw-bold mb-3" id="question-title">Question ${currentIndex + 1}</h2>
+        <h2 class="h5 fw-bold mb-3" id="question-title">Question ${number}</h2>
         <div class="question-text mb-3">${formatQuestionText(question.question)}</div>
         ${questionImage(question)}
         <fieldset class="border-0 p-0 m-0">
@@ -223,8 +275,9 @@ export async function mountExamRunner(root) {
           }
         });
       });
-      content.querySelector("#previous-question").disabled = currentIndex === 0;
-      content.querySelector("#next-question").disabled = currentIndex === exam.questions.length - 1;
+      const position = navigationOrder.indexOf(currentIndex);
+      content.querySelector("#previous-question").disabled = position === 0;
+      content.querySelector("#next-question").disabled = position === navigationOrder.length - 1;
       renderQuestionMap();
     };
 
@@ -253,8 +306,8 @@ export async function mountExamRunner(root) {
           showToast(error instanceof Error ? error.message : "Could not clear the exam exit marker.");
         }
         window.GOODSCORES_EXAM_LOCKED = false;
-        window.location.hash = `#/mock/results?id=${encodeURIComponent(exam.id)}`;
-        if (result.mode === "full" && Number.isSafeInteger(exam.userId)) {
+        window.location.hash = finishReason === "cancelled" ? "#/mock" : `#/mock/results?id=${encodeURIComponent(exam.id)}`;
+        if (result.mode === "full" && finishReason !== "cancelled" && Number.isSafeInteger(exam.userId)) {
           getMockProgress(exam.userId).catch((error) => {
             showToast(`Result saved on this device. Sync failed: ${error instanceof Error ? error.message : "try refreshing Home when online."}`);
           });
@@ -264,8 +317,9 @@ export async function mountExamRunner(root) {
         await finishPromise;
       } catch (error) {
         finishPromise = null;
-        showToast(error instanceof Error ? error.message : "Could not submit the exam.");
+        showToast(error instanceof Error ? error.message : "Could not finish the exam.");
         finishButton.disabled = false;
+        if (cancelButton) cancelButton.disabled = false;
         if (exam.mode !== "demo") {
           timerInterval = window.setInterval(updateTimer, 1000);
         }
@@ -282,14 +336,16 @@ export async function mountExamRunner(root) {
     };
 
     content.querySelector("#previous-question").addEventListener("click", () => {
-      if (currentIndex > 0) {
-        currentIndex -= 1;
+      const position = navigationOrder.indexOf(currentIndex);
+      if (position > 0) {
+        currentIndex = navigationOrder[position - 1];
         renderQuestion();
       }
     });
     content.querySelector("#next-question").addEventListener("click", () => {
-      if (currentIndex < exam.questions.length - 1) {
-        currentIndex += 1;
+      const position = navigationOrder.indexOf(currentIndex);
+      if (position < navigationOrder.length - 1) {
+        currentIndex = navigationOrder[position + 1];
         renderQuestion();
       }
     });
@@ -314,8 +370,20 @@ export async function mountExamRunner(root) {
     content.querySelector("#confirm-finish").addEventListener("click", () => {
       finishConfirmation.close();
       finishButton.disabled = true;
+      if (cancelButton) cancelButton.disabled = true;
       saveAndFinish("submitted");
     });
+    if (cancelButton) {
+      const cancelConfirmation = content.querySelector("#cancel-confirmation");
+      cancelButton.addEventListener("click", () => cancelConfirmation.showModal());
+      content.querySelector("#keep-exam").addEventListener("click", () => cancelConfirmation.close());
+      content.querySelector("#confirm-cancel-exam").addEventListener("click", () => {
+        cancelConfirmation.close();
+        finishButton.disabled = true;
+        cancelButton.disabled = true;
+        saveAndFinish("cancelled");
+      });
+    }
 
     const calculator = content.querySelector("#exam-calculator");
     const calculatorDisplay = content.querySelector("#calculator-display");
@@ -460,7 +528,11 @@ export async function mountExamResult(root, resultId) {
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Could not read bookmarks.");
     }
+    const subjectQuestionCounts = new Map();
     const review = result.questions.map((question, index) => {
+      const subjectKey = question.subjectSlug || question.subjectName || "other";
+      const subjectNumber = (subjectQuestionCounts.get(subjectKey) || 0) + 1;
+      subjectQuestionCounts.set(subjectKey, subjectNumber);
       const given = result.answers[String(question.id)] ?? null;
       const correct = given === question.answer;
       const answerLabel = (key) => key
@@ -468,7 +540,7 @@ export async function mountExamResult(root, resultId) {
         : "Not answered";
       return `
         <article class="border rounded-3 p-3 mb-3">
-          <h3 class="h6 fw-bold">Question ${index + 1} · ${escapeHtml(question.subjectName || question.subjectSlug || "UTME")}</h3>
+          <h3 class="h6 fw-bold">Question ${result.mode === "full" ? subjectNumber : index + 1} · ${escapeHtml(question.subjectName || question.subjectSlug || "UTME")}</h3>
           <div class="question-text mb-3">${formatQuestionText(question.question)}</div>
           ${questionImage(question)}
           <div class="question-text mb-1 ${correct ? "text-success" : "text-danger"}"><strong>Your answer:</strong> ${answerLabel(given)}</div>

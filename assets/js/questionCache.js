@@ -679,7 +679,7 @@ export async function completeActiveExam(examId, result) {
         version: 1,
         ...result,
         userId: request.result.userId,
-        pendingSync: result.mode === "full" && Number.isSafeInteger(request.result.userId)
+        pendingSync: result.mode === "full" && result.finishReason !== "cancelled" && Number.isSafeInteger(request.result.userId)
       });
       store.delete(ACTIVE_EXAM_KEY);
     };
@@ -730,24 +730,25 @@ const syncRequests = new Map();
 const initializedProgress = new Set();
 window.addEventListener("goodscores:signin", () => initializedProgress.clear());
 
-export async function getCachedMockProgress(userId) {
+export async function getCachedMockProgress(userId, { includeCancelled = false } = {}) {
   if (!Number.isSafeInteger(userId) || userId < 1 || userId !== getStoredUserId()) {
     throw new Error("Sign in to view your progress.");
   }
   const cache = await readRecord(`progress:${userId}`);
   const localResults = await getLocalResults(userId);
-  if (!cache && !localResults.some((result) => result.mode === "full")) return null;
+  if (!cache && !localResults.some((result) => result.mode === "full" && (includeCancelled || result.finishReason !== "cancelled"))) return null;
   if (cache && (cache.version !== 1 || !Array.isArray(cache.results))) {
     throw new Error("The saved progress cache is invalid.");
   }
   const results = [...(cache?.results ?? [])];
   const ids = new Set(results.map((result) => result.id));
   for (const result of localResults) {
-    if (result.mode === "full" && !ids.has(result.id)) {
+    if (result.mode === "full" && (includeCancelled || result.finishReason !== "cancelled") && !ids.has(result.id)) {
       results.push({
         id: result.id, year: result.year, startedAt: result.startedAt,
         submittedAt: result.submittedAt, score: result.score,
-        total: result.questions.length, subjectScores: result.subjectScores
+        total: result.questions.length, subjectScores: result.subjectScores,
+        finishReason: result.finishReason
       });
     }
   }

@@ -5,11 +5,11 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../assets/js/pages/mock.js", import.meta.url), "utf8");
 
-async function setup({ activeExam = null, expiry = "2099-01-01 00:00:00", refreshedExpiry = expiry, resultAvailable = true } = {}) {
+async function setup({ activeExam = null, expiry = "2099-01-01 00:00:00", refreshedExpiry = expiry, resultAvailable = true, cancelled = false } = {}) {
   const calls = [];
   const questions = [{ id: 1 }];
   const results = [
-    { id: "local", year: 2020, submittedAt: 2000, score: 120, total: 180 },
+    { id: "local", year: 2020, submittedAt: 2000, score: 120, total: 180, finishReason: cancelled ? "cancelled" : "submitted" },
     { id: "remote", year: 2021, submittedAt: 3000, score: 130, total: 180 }
   ];
   const buttons = [];
@@ -34,7 +34,7 @@ async function setup({ activeExam = null, expiry = "2099-01-01 00:00:00", refres
       return recent;
     }
   };
-  const context = vm.createContext({ window: {}, navigator: { userAgent: "Test browser" }, console });
+  const context = vm.createContext({ window: {}, navigator: { onLine: true, userAgent: "Test browser" }, console });
   const mocks = {
     "../buttonLoading.js": { setButtonLoading: (target, loading) => { target.loading = loading; } },
     "../api.js": {
@@ -49,8 +49,12 @@ async function setup({ activeExam = null, expiry = "2099-01-01 00:00:00", refres
       showToast: (message) => { calls.push(["toast", message]); }
     },
     "../questionCache.js": {
-      getCachedMockProgress: async () => ({ results, localIds: new Set(["local"]) }),
+      getCachedMockProgress: async (_id, options) => {
+        assert.equal(options.includeCancelled, true);
+        return { results, localIds: new Set(["local"]) };
+      },
       getActiveExam: async () => activeExam,
+      getOfflineProfile: async () => null,
       getExamResult: async (id) => resultAvailable
         ? { id, userId: 1, mode: "full", year: 2020, questions }
         : null,
@@ -91,6 +95,14 @@ test("resumes an active exam instead of creating a retake", async () => {
   await buttons[0].click();
   assert(!calls.some(([type]) => type === "create"));
   assert(calls.some(([type, path]) => type === "navigate" && path === "/mock/exam"));
+});
+
+test("labels cancelled mocks as attempted and lets them be retaken", async () => {
+  const { buttons, calls, recent } = await setup({ cancelled: true });
+  assert.match(recent.innerHTML, /Attempted · Cancelled/);
+  assert.doesNotMatch(recent.innerHTML, /120\/180/);
+  await buttons[0].click();
+  assert(calls.some(([type]) => type === "create"));
 });
 
 test("rejects a retake if subscription expires before clicking", async () => {

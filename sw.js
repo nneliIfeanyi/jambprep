@@ -1,4 +1,4 @@
-const CACHE_NAME = "goodscores-shell-v89";
+const CACHE_NAME = "goodscores-shell-v90";
 const APP_ROOT = new URL("./", self.registration.scope).href;
 const APP_SHELL = [
   "./",
