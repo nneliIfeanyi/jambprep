@@ -48,12 +48,12 @@ export async function mountMock(root, navigate) {
     <p class="text-secondary">Prepare your four subjects and take a two-hour timed mock.</p>
     ${active ? '<a class="btn btn-primary" href="#/mock/prepare">Prepare a mock</a>' : '<p>Activate your subscription to prepare a full mock.</p><a class="btn btn-primary" href="#/account?tab=subscription">Manage subscription</a>'}
     ${demoEligible && !offlineMode ? '<a class="btn btn-outline-success ms-sm-2 mt-2 mt-sm-0" href="#/mock/demo">Try a 7-question demo</a>' : ""}
-    <section class="mt-4" aria-labelledby="recent-mocks-heading">
+  </div></div>
+  <section class="card border-0 shadow-sm mt-4" aria-labelledby="recent-mocks-heading"><div class="card-body p-4 p-md-5">
       <h2 class="h5 fw-bold" id="recent-mocks-heading">Recent mocks</h2>
       <p class="small text-secondary">Retake completed or cancelled mocks using questions saved on this device. A retake starts a new two-hour attempt.</p>
       <div id="recent-mocks"><span role="status">Loading recent mocks…</span></div>
-    </section>
-  </div></div></section>`;
+  </div></section></section>`;
 
   const recentContainer = root.querySelector("#recent-mocks");
   try {

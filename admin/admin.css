@@ -311,7 +311,7 @@ td small { display: block; margin-top: 2px; color: #969eae; font-size: 10px; }
 .callout { padding: 11px 12px; border-radius: 8px; background: var(--amber-soft); color: var(--amber); font-size: 11px; }
 .currency { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .question-bank-controls, .question-bank-archives, .question-bank-questions { margin-top: 16px; }
-.question-sync-progress { margin: 12px 0 0; color: var(--muted); font-size: 11px; }
+.question-sync-progress, .question-assets-progress { margin: 12px 0 0; color: var(--muted); font-size: 11px; }
 .question-error { max-width: 280px; color: var(--red) !important; white-space: normal; }
 
 @media (prefers-color-scheme: dark) {

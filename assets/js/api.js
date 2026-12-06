@@ -118,7 +118,7 @@ export function getApiBaseUrl() {
   return baseUrl.replace(/\/+$/, "");
 }
 
-async function send(path, { method = "GET", body, csrf = false } = {}) {
+async function send(path, { method = "GET", body, csrf = false, preserveExamAuth = false } = {}) {
   if (["/api/auth/login", "/api/auth/register", "/api/agent/register", "/api/auth/logout"].includes(path)) {
     authGeneration += 1;
     cachedAuthProfile = null;
@@ -190,6 +190,7 @@ async function send(path, { method = "GET", body, csrf = false } = {}) {
 
   if (!response.ok) {
     if (response.status === 401 && requestGeneration === authGeneration
+      && !(path === "/api/questions/reports" && (window.GOODSCORES_EXAM_LOCKED || preserveExamAuth))
       && !["/api/auth/login", "/api/auth/register", "/api/agent/register"].includes(path)) {
       authGeneration += 1;
       cachedAuthProfile = null;

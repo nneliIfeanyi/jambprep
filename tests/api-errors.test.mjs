@@ -5,10 +5,11 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../assets/js/api.js", import.meta.url), "utf8");
 
-async function setup(fetch, apiBaseUrl = "https://example.test") {
+async function setup(fetch, apiBaseUrl = "https://example.test", examLocked = false) {
+  const storage = new Map();
   const context = vm.createContext({
-    window: { GOODSCORES_CONFIG: { apiBaseUrl }, dispatchEvent() {} },
-    localStorage: { removeItem() {}, setItem() {} },
+    window: { GOODSCORES_CONFIG: { apiBaseUrl }, GOODSCORES_EXAM_LOCKED: examLocked, dispatchEvent() {} },
+    localStorage: { getItem(key) { return storage.get(key) ?? null; }, removeItem(key) { storage.delete(key); }, setItem(key, value) { storage.set(key, value); } },
     Event: class Event { constructor(type) { this.type = type; } },
     fetch, TypeError, SyntaxError,
     console: { error() {} }
@@ -57,4 +58,29 @@ test("unexpected errors are not disguised as network failures", async () => {
   const original = new Error("Unexpected failure");
   const api = await setup(async () => { throw original; });
   await assert.rejects(api.apiGet("/test"), (error) => error === original);
+});
+
+test("a report authentication failure does not invalidate an active exam", async () => {
+  const api = await setup(async (url) => {
+    if (url.endsWith("/api/auth/me")) return new Response(JSON.stringify({ data: { user: { id: 12, role: "student" } } }), { status: 200 });
+    if (url.endsWith("/api/csrf-token")) return new Response(JSON.stringify({ data: { csrfToken: "test" } }), { status: 200 });
+    return new Response(JSON.stringify({ message: "Sign in again." }), { status: 401 });
+  }, "https://example.test", true);
+  await api.apiGet("/api/auth/me");
+  await assert.rejects(api.apiRequest("/api/questions/reports", { method: "POST", body: {} }), (error) => error.status === 401);
+  assert.equal(api.getStoredUserId(), 12);
+  assert.equal(api.getAuthNavigation().authenticated, true);
+  await assert.rejects(api.apiGet("/another-route"), (error) => error.status === 401);
+  assert.equal(api.getStoredUserId(), null);
+});
+
+test("a report sync can preserve a saved exam before the runner mounts", async () => {
+  const api = await setup(async (url) => {
+    if (url.endsWith("/api/auth/me")) return new Response(JSON.stringify({ data: { user: { id: 12, role: "student" } } }), { status: 200 });
+    if (url.endsWith("/api/csrf-token")) return new Response(JSON.stringify({ data: { csrfToken: "test" } }), { status: 200 });
+    return new Response(JSON.stringify({ message: "Sign in again." }), { status: 401 });
+  });
+  await api.apiGet("/api/auth/me");
+  await assert.rejects(api.apiRequest("/api/questions/reports", { method: "POST", body: {}, preserveExamAuth: true }), (error) => error.status === 401);
+  assert.equal(api.getStoredUserId(), 12);
 });

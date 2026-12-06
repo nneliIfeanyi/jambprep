@@ -23,6 +23,10 @@ let modelRates = [];
 let questionBankFilters = { subject: "", year: "", status: "", search: "", page: 1 };
 let questionBankSyncRunning = false;
 let questionBankSyncPaused = false;
+let questionAssetCacheRunning = false;
+let questionAssetCachePaused = false;
+let questionAssetCacheProgress = "Not started. Uncached images require active Sdash access.";
+let questionReportsPage = 1;
 let activeClickButton = null;
 const buttonRequestStates = new WeakMap();
 const visibleToasts = new Map();
@@ -30,6 +34,7 @@ const visibleToasts = new Map();
 const TITLES = {
   overview: "Platform overview",
   "question-bank": "Question bank",
+  "question-reports": "Question reports",
   syllabus: "Syllabus review",
   users: "Platform users",
   revenue: "Revenue & agents",
@@ -299,6 +304,7 @@ async function renderView(view) {
   try {
     if (view === "overview") await renderOverview();
     if (view === "question-bank") await renderQuestionBank();
+    if (view === "question-reports") await renderQuestionReports();
     if (view === "syllabus") await renderSyllabus();
     if (view === "users") await renderUsers();
     if (view === "revenue") await renderRevenue();
@@ -945,6 +951,14 @@ async function renderQuestionBank() {
       </div>
       <p class="question-sync-progress" role="status" aria-live="polite">${questionBankSyncRunning ? "Import is running. Progress is saved after every provider page; a closed tab can be resumed later." : "Failed archives can be retried from their last saved page. Repeated pages do not create duplicate provider records."}</p>
     </section>
+    <section class="panel question-bank-controls">
+      <div class="panel-heading"><div><h2>Server image cache</h2><p>Download question and explanation images to private API storage. Uncached images require active Sdash access.</p></div></div>
+      <div class="inline-actions">
+        <button class="button primary" data-question-assets-cache ${questionAssetCacheRunning ? "disabled" : ""}>${questionAssetCacheRunning ? "Caching images…" : "Cache all question images"}</button>
+        <button class="button danger" data-question-assets-pause ${questionAssetCacheRunning ? "" : "disabled"}>Pause after current image</button>
+      </div>
+      <p class="question-assets-progress" role="status" aria-live="polite">${escapeHtml(questionAssetCacheProgress)}</p>
+    </section>
     <section class="panel question-bank-archives">
       <div class="panel-heading"><div><h2>Subject/year archive status</h2><p>Complete means provider pagination ended and the imported unique count reconciled.</p></div></div>
       <div class="toolbar">
@@ -996,6 +1010,11 @@ async function renderQuestionBank() {
   }));
   viewRoot.querySelector("[data-question-sync-step]").addEventListener("click", () => runQuestionBankStep());
   viewRoot.querySelector("[data-question-sync-all]").addEventListener("click", () => runQuestionBankSync());
+  viewRoot.querySelector("[data-question-assets-cache]").addEventListener("click", () => runQuestionAssetCache());
+  viewRoot.querySelector("[data-question-assets-pause]").addEventListener("click", () => {
+    questionAssetCachePaused = true;
+    setQuestionAssetCacheProgress("Pausing after the current image request…");
+  });
   viewRoot.querySelector("[data-question-sync-pause]").addEventListener("click", () => {
     questionBankSyncPaused = true;
     showNotice("Import will pause after the current provider page.", "warning");
@@ -1120,6 +1139,89 @@ async function runQuestionBankSync() {
   }
 }
 
+function setQuestionAssetCacheProgress(message) {
+  questionAssetCacheProgress = message;
+  const progress = viewRoot.querySelector(".question-assets-progress");
+  if (progress) progress.textContent = message;
+}
+
+function updateQuestionAssetCacheButtons() {
+  const cacheButton = viewRoot.querySelector("[data-question-assets-cache]");
+  const pauseButton = viewRoot.querySelector("[data-question-assets-pause]");
+  if (cacheButton) {
+    cacheButton.disabled = questionAssetCacheRunning;
+    cacheButton.textContent = questionAssetCacheRunning ? "Caching images…" : "Cache all question images";
+  }
+  if (pauseButton) pauseButton.disabled = !questionAssetCacheRunning;
+}
+
+async function runQuestionAssetCache() {
+  if (questionAssetCacheRunning) return;
+  questionAssetCacheRunning = true;
+  questionAssetCachePaused = false;
+  updateQuestionAssetCacheButtons();
+  try {
+    const { totalAssets } = await request("/api/admin/question-bank/assets");
+    if (totalAssets === 0) {
+      setQuestionAssetCacheProgress("No question or explanation images were found.");
+      return;
+    }
+    if (!window.confirm(`Cache up to ${formatNumber(totalAssets)} question and explanation images on this server? This requires working Sdash access for images not already cached.`)) {
+      setQuestionAssetCacheProgress("Image caching was not started.");
+      return;
+    }
+
+    let afterId = 0;
+    let afterField = -1;
+    let processed = 0;
+    let cached = 0;
+    let alreadyCached = 0;
+    let failed = 0;
+    let consecutiveFailures = 0;
+    setQuestionAssetCacheProgress(`Starting image cache · 0 of ${formatNumber(totalAssets)} processed.`);
+    while (!questionAssetCachePaused) {
+      const result = await request("/api/admin/question-bank/assets/cache-step", {
+        method: "POST",
+        body: { afterId, afterField }
+      });
+      afterId = result.afterId;
+      afterField = result.afterField;
+      processed += result.processed;
+      cached += result.cached;
+      alreadyCached += result.alreadyCached;
+      failed += result.failures.length;
+      consecutiveFailures = result.failures.length ? consecutiveFailures + 1 : 0;
+
+      if (result.complete) {
+        setQuestionAssetCacheProgress(`Finished · ${formatNumber(cached)} downloaded, ${formatNumber(alreadyCached)} already cached, ${formatNumber(failed)} failed (${formatNumber(processed)} of ${formatNumber(totalAssets)} processed).`);
+        showNotice(`Image cache finished: ${formatNumber(cached)} downloaded, ${formatNumber(failed)} failed.`);
+        break;
+      }
+      if (consecutiveFailures >= 3) {
+        setQuestionAssetCacheProgress(`Paused after 3 consecutive image failures · ${formatNumber(processed)} of ${formatNumber(totalAssets)} processed. Check Sdash access and storage, then click Cache all again; saved images will be skipped.`);
+        showNotice("Image caching paused after repeated failures.", "warning");
+        break;
+      }
+      if (processed % 10 === 0 || result.failures.length) {
+        const latestFailure = result.failures[0];
+        setQuestionAssetCacheProgress(latestFailure
+          ? `Processed ${formatNumber(processed)} of ${formatNumber(totalAssets)} · ${formatNumber(cached)} downloaded, ${formatNumber(alreadyCached)} already cached, ${formatNumber(failed)} failed. Latest failure: question ${Number(latestFailure.questionId)} (${latestFailure.field}).`
+          : `Processed ${formatNumber(processed)} of ${formatNumber(totalAssets)} · ${formatNumber(cached)} downloaded, ${formatNumber(alreadyCached)} already cached, ${formatNumber(failed)} failed.`);
+      }
+      await new Promise(resolve => window.setTimeout(resolve, 100));
+    }
+    if (questionAssetCachePaused) {
+      setQuestionAssetCacheProgress(`Paused · ${formatNumber(processed)} of ${formatNumber(totalAssets)} processed. Click Cache all again to retry; saved images will be skipped.`);
+    }
+  } catch (error) {
+    setQuestionAssetCacheProgress(`Stopped: ${error instanceof Error ? error.message : "The image cache request failed."}`);
+  } finally {
+    questionAssetCacheRunning = false;
+    questionAssetCachePaused = false;
+    updateQuestionAssetCacheButtons();
+  }
+}
+
 async function retryQuestionArchive(subjectSlug, year) {
   const values = await openForm(`Retry ${subjectSlug} · ${year}`, [addReasonField()], "Retry archive");
   if (!values) return;
@@ -1182,7 +1284,7 @@ async function createQuestion() {
   });
 }
 
-async function editQuestion(item) {
+async function editQuestion(item, onSaved = loadQuestionRows) {
   if (!item) return;
   const values = await openForm(`Edit question #${item.providerId ?? item.id}`, questionFormFields(item.question), "Save question");
   if (!values) return;
@@ -1192,8 +1294,41 @@ async function editQuestion(item) {
       body: questionFormBody(values)
     });
     showNotice("Question changes saved.");
-    await loadQuestionRows();
+    await onSaved();
   });
+}
+
+async function renderQuestionReports() {
+  const data = await request(`/api/admin/question-bank/reports?page=${questionReportsPage}`);
+  if (!data.reports.length && data.total && questionReportsPage > 1) {
+    questionReportsPage = Math.max(1, Math.ceil(data.total / data.pageSize));
+    return renderQuestionReports();
+  }
+  viewRoot.innerHTML = `<section class="panel">
+    <div class="panel-heading"><div><h2>Pending question reports</h2><p>Review the reported issue, edit the question if needed, then mark the report reviewed.</p></div></div>
+    <p>${formatNumber(data.total)} pending</p>
+    <div class="table-wrap"><table><thead><tr><th>Question</th><th>Reported issue</th><th>Reported</th><th>Actions</th></tr></thead><tbody>
+      ${data.reports.length ? data.reports.map(report => `<tr>
+        <td><strong>${escapeHtml(report.subjectSlug)} · ${Number(report.year)}</strong><small>Question #${report.question.providerId ?? `local ${report.question.id}`}${report.isDeleted ? " · deleted" : ""}</small><div>${escapeHtml(report.question.question.question)}</div></td>
+        <td>${escapeHtml(report.reason)}</td><td>${escapeHtml(formatWAT(report.createdAt))}</td>
+        <td><div class="table-actions">${report.isDeleted ? "" : `<button class="button secondary small" data-report-edit="${Number(report.id)}">Edit question</button>`}<button class="button primary small" data-report-review="${Number(report.id)}">Mark reviewed</button></div></td>
+      </tr>`).join("") : '<tr><td class="table-empty" colspan="4">No pending question reports.</td></tr>'}
+    </tbody></table></div>
+    <div class="table-actions"><button class="button secondary small" data-reports-page="-1" ${data.page <= 1 ? "disabled" : ""}>Previous</button><span>Page ${data.page}</span><button class="button secondary small" data-reports-page="1" ${data.page * data.pageSize >= data.total ? "disabled" : ""}>Next</button></div>
+  </section>`;
+  viewRoot.querySelectorAll("[data-report-edit]").forEach(button => button.addEventListener("click", () => {
+    const report = data.reports.find(item => item.id === Number(button.dataset.reportEdit));
+    if (report) editQuestion(report.question, renderQuestionReports);
+  }));
+  viewRoot.querySelectorAll("[data-report-review]").forEach(button => button.addEventListener("click", () => runAction(async () => {
+    await request(`/api/admin/question-bank/reports/${Number(button.dataset.reportReview)}/review`, { method: "POST", body: {} });
+    showNotice("Question report marked reviewed.");
+    await renderQuestionReports();
+  })));
+  viewRoot.querySelectorAll("[data-reports-page]").forEach(button => button.addEventListener("click", () => {
+    questionReportsPage += Number(button.dataset.reportsPage);
+    renderView("question-reports");
+  }));
 }
 
 async function deleteQuestion(id) {

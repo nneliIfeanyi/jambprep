@@ -6,7 +6,7 @@ import { getSavedLessonAudio } from "../questionCache.js";
 import { startPaystackCheckout } from "./payment.js";
 
 export async function mountSaved(root, kind) {
-  const labels = { slides: "Saved slides", audio: "Saved audio", questions: "Bookmarked questions" };
+  const labels = { slides: "Saved lessons", audio: "Saved audio", questions: "Bookmarked questions" };
   root.innerHTML = `<section class="container py-4 py-lg-5"><h1 class="h2 fw-bold">${labels[kind]}</h1>
     <p class="text-secondary">Saved on this device for your account.</p><div id="saved-content" role="status">Loading…</div></section>`;
   const content = root.querySelector("#saved-content");
@@ -28,7 +28,7 @@ export async function mountSaved(root, kind) {
           ${item.question.solution ? `<div class="question-text mb-3">${formatQuestionText(item.question.solution)}</div>` : ""}
           <button type="button" class="btn btn-outline-secondary btn-sm" data-remove="${index}">Remove bookmark</button>
         </div></article>`;
-      }).join("") : '<p class="text-secondary">No bookmarked questions yet. Bookmark questions while reviewing a mock result.</p>';
+      }).join("") : '<p class="text-secondary">No bookmarked questions yet. Bookmark questions during a mock or while reviewing a result.</p>';
     } else if (kind === "slides") {
       content.innerHTML = items.length ? items.map((item, index) => {
         const slides = Array.isArray(item.slides) ? item.slides : [];
@@ -37,7 +37,18 @@ export async function mountSaved(root, kind) {
             <h2 class="h5 fw-bold">${escapeHtml(item.title)}</h2>
             <button type="button" class="btn btn-outline-secondary btn-sm flex-shrink-0" data-remove="${index}">Remove</button>
           </div>
-          ${slides.length ? slides.map((slide, slideIndex) => `
+          ${item.format === "dig-deeper" ? `
+            <p class="small text-secondary mt-2 mb-1">Dig deeper</p>
+            <p class="small text-secondary mb-1"><strong>Topic:</strong> ${escapeHtml(item.topicTitle)}</p>
+            <p class="small text-secondary mb-3"><strong>Section:</strong> ${escapeHtml(item.sectionTitle)}</p>
+            <div class="text-break" style="white-space: pre-wrap">${escapeHtml(item.explanation)}</div>`
+            : item.format === "continuous" && Array.isArray(item.sections) && item.sections.length
+            ? item.sections.map((section) => `
+            <section class="border-top pt-3 mt-3">
+              <h3 class="h6 fw-bold">${escapeHtml(section.title)}</h3>
+              <div class="text-break" style="white-space: pre-wrap">${escapeHtml(section.text)}</div>
+            </section>`).join("")
+            : slides.length ? slides.map((slide, slideIndex) => `
             <section class="border-top pt-3 mt-3">
               <p class="small text-secondary mb-1">Slide ${slideIndex + 1} of ${slides.length}</p>
               <h3 class="h6 fw-bold">${escapeHtml(slide.title || "Lesson slide")}</h3>
@@ -48,7 +59,7 @@ export async function mountSaved(root, kind) {
                 : ""}
             </section>`).join("") : `<p class="text-secondary mb-0">These slides were saved before offline reading was available. Connect online, open the lesson, and save its slides again.</p>`}
         </div></article>`;
-      }).join("") : '<p class="text-secondary">No slides saved yet. Save lesson slides while online to read them offline.</p>';
+      }).join("") : '<p class="text-secondary">No lessons saved yet. Save a lesson while online to read it offline.</p>';
     } else {
       content.innerHTML = items.length ? items.map((item, index) => `
         <article class="card border-0 shadow-sm mb-3"><div class="card-body">

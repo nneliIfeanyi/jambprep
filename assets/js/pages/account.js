@@ -9,6 +9,29 @@ import { getOfflineProfile, saveOfflineProfile } from "../questionCache.js";
 const SUPPORT_EMAIL = "support@goodscores.com.ng";
 const WHATSAPP_URL = "https://wa.me/2347041184519";
 
+function describeDevice(label) {
+  const value = label.trim();
+  if (!value) return "Device details unavailable";
+  if (!/^(Mozilla|Opera)\//i.test(value)) return value;
+  const browser = /SamsungBrowser\//i.test(value) ? "Samsung Internet"
+    : /(?:Edg|EdgA|EdgiOS)\//i.test(value) ? "Microsoft Edge"
+      : /(?:OPR|OPiOS|Opera)\//i.test(value) ? "Opera"
+        : /(?:Firefox|FxiOS)\//i.test(value) ? "Firefox"
+          : /(?:Chrome|CriOS)\//i.test(value) ? "Chrome"
+            : /Version\/.*Safari\//i.test(value) ? "Safari" : "Browser";
+  let device = /iPhone/i.test(value) ? "iPhone"
+    : /iPad/i.test(value) ? "iPad"
+      : /Android/i.test(value) ? "Android device"
+        : /Windows/i.test(value) ? "Windows computer"
+          : /Macintosh/i.test(value) ? "Mac computer"
+            : /Linux/i.test(value) ? "Linux computer" : "device";
+  if (device === "Android device") {
+    const model = value.match(/Android\s*[\d.]*\s*;\s*([^;)]+)/i)?.[1].replace(/\s+Build\/.*/i, "").trim();
+    if (model && !/^(?:K|wv|Mobile|[a-z]{2}[-_][a-z]{2})$/i.test(model)) device += ` (${model})`;
+  }
+  return `${browser} on ${device}`;
+}
+
 function renderOfflineAccount(root, profile) {
   const content = root.querySelector("#account-content");
   const loading = root.querySelector("#account-loading");
@@ -174,7 +197,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
                 <h2 class="h5 fw-bold mb-0" id="devices-title">Registered devices</h2>
                 <button class="btn btn-outline-secondary btn-sm" id="refresh-devices" type="button">${icon("refresh-cw")} Refresh</button>
               </div>
-              <p class="small text-secondary">A browser profile is registered when you use paid mock features. Contact support to replace a device.</p>
+              <p class="small text-secondary">Your first two browsers used for paid mocks are registered. Different browsers or profiles on the same device may count separately. Device details are based on browser information and may not show the exact model. Contact support to replace one.</p>
               <div id="account-devices" role="status">Loading devices…</div>
             </div>
           </section>
@@ -255,10 +278,10 @@ export async function mountAccount(root, navigate, initialTab = null) {
           throw new Error("The server returned an invalid device list.");
         }
         devicesElement.innerHTML = data.devices.length
-          ? `<p class="small fw-semibold">${data.devices.length} of 2 slots used</p><ul class="list-group list-group-flush">${data.devices.map((device) => `
+          ? `<p class="small fw-semibold">${data.devices.length} of 2 slots used</p><ul class="list-group list-group-flush">${data.devices.map((device, index) => `
             <li class="list-group-item px-0">
-              <strong>Device #${device.id}${device.current ? " · This browser" : ""}</strong>
-              <span class="small text-secondary d-block text-break">${escapeHtml(device.label)}</span>
+              <strong>Device ${index + 1}${device.current ? " · This browser" : ""}</strong>
+              <span class="small text-secondary d-block text-break">${escapeHtml(describeDevice(device.label))}</span>
               <span class="small text-secondary">Registered ${escapeHtml(new Date(`${device.registeredAt.replace(" ", "T")}Z`).toLocaleDateString())}</span>
             </li>`).join("")}</ul>`
           : '<p class="text-secondary mb-0">No paid devices registered yet.</p>';

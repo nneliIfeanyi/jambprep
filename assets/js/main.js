@@ -1,4 +1,4 @@
-import { apiGet, getAuthNavigation, getStoredAuthRole, ApiError } from "./api.js";
+import { apiGet, getAuthNavigation, getStoredAuthRole, getStoredUserId, ApiError } from "./api.js";
 import { mountAuth, renderAuth } from "./pages/auth.js";
 import { mountEmailAuth } from "./pages/emailAuth.js";
 import { mountDashboard } from "./pages/dashboard.js";
@@ -13,7 +13,7 @@ import { mountDemoPreparation } from "./pages/demoPreparation.js";
 import { mountPractice } from "./pages/practice.js";
 import { mountExamResult, mountExamRunner } from "./pages/examRunner.js";
 import { icon, showToast } from "./dom.js";
-import { getActiveExam, getMockProgress, getOfflineProfile, saveOfflineProfile } from "./questionCache.js";
+import { getActiveExam, getMockProgress, getOfflineProfile, saveOfflineProfile, syncQuestionReports } from "./questionCache.js";
 import { isInstalledPwa, mountInstallBanner } from "./pwa.js";
 import { applySavedTheme, mountStudentMenu } from "./studentMenu.js";
 import { mountCredits, mountSaved } from "./pages/saved.js";
@@ -246,7 +246,7 @@ function renderShell(route) {
     "/dashboard": "Home",
     "/account": "Account",
     "/practice": "Practise",
-    "/saved/slides": "Saved slides",
+    "/saved/slides": "Saved lessons",
     "/saved/audio": "Saved audio",
     "/saved/questions": "Bookmarked questions",
     "/credits/activity": "AI credit activity",
@@ -458,6 +458,26 @@ async function renderPage(route, page) {
 }
 
 window.addEventListener("goodscores:auth-navigation-change", updateHeaderNavigation);
+let questionReportWarningShown = false;
+function syncPendingQuestionReports() {
+  const userId = getStoredUserId();
+  if (!navigator.onLine || !userId) return;
+  syncQuestionReports(userId).then(() => {
+    questionReportWarningShown = false;
+  }).catch((error) => {
+    console.error("Could not sync saved question reports.", error);
+    if (!questionReportWarningShown) {
+      questionReportWarningShown = true;
+      showToast("A saved question report could not be sent. It will be retried while the app is online.", "warning");
+    }
+  });
+}
+window.addEventListener("goodscores:auth-navigation-change", () => {
+  if (getAuthNavigation().role === "student") syncPendingQuestionReports();
+});
+window.addEventListener("online", syncPendingQuestionReports);
+window.setInterval(syncPendingQuestionReports, 60000);
+syncPendingQuestionReports();
 window.addEventListener("online", async () => {
   const auth = getAuthNavigation();
   if (auth.role !== "student" || !auth.userId || window.GOODSCORES_EXAM_LOCKED) return;

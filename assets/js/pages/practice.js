@@ -101,12 +101,12 @@ function showPracticeOffline(root) {
       <h1 class="h2 fw-bold">Practice needs an internet connection</h1>
       <p class="text-secondary">AI lessons, new voice generation and subject practice are online features. Your saved study materials are still available on this device.</p>
       <div class="d-flex flex-wrap gap-2">
-        <a class="btn btn-primary" href="#/saved/slides">Open saved slides</a>
+        <a class="btn btn-primary" href="#/saved/slides">Open saved lessons</a>
         <a class="btn btn-outline-success" href="#/saved/audio">Listen to saved voiceovers</a>
         <a class="btn btn-outline-success" href="#/saved/questions">View bookmarked questions</a>
         <a class="btn btn-outline-secondary" href="#/mock">Go to offline mocks</a>
       </div>
-      <p class="small text-secondary mt-3 mb-0">Saved audio and slides are available only if they were saved on this device before going offline.</p>
+      <p class="small text-secondary mt-3 mb-0">Saved audio and lessons are available only if they were saved on this device before going offline.</p>
     </div></div>
   </section>`;
 }
@@ -123,7 +123,7 @@ export async function mountPractice(root, navigate) {
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
           <div><h1 class="h2 fw-bold">Practice and AI tutor</h1>
             <p class="text-secondary mb-2">Take a subject CBT or choose a syllabus topic to create a lesson.</p>
-            <a class="btn btn-outline-success btn-sm" href="#/saved/slides">${icon("book-open")} Saved slides</a></div>
+            <a class="btn btn-outline-success btn-sm" href="#/saved/slides">${icon("book-open")} Saved lessons</a></div>
           <div class="card border-0 shadow-sm d-none d-lg-block"><div class="card-body py-2 px-3"><span class="small text-secondary">AI credits</span><strong class="d-block" id="credit-balance">Loading…</strong></div></div>
         </div>
         <div id="practice-catalog-warning" class="alert alert-warning" role="status" hidden>
@@ -153,9 +153,11 @@ export async function mountPractice(root, navigate) {
           </div>
           <div class="col-lg-8">
             <section class="card border-0 shadow-sm practice-lesson-card"><div class="card-body p-0 p-sm-4">
-              <div id="lesson-empty" class="text-secondary">Your lesson slides will appear here.</div>
+              <div id="lesson-empty" class="text-secondary">Your lesson will appear here.</div>
               <div id="lesson-view" hidden>
                 <h2 class="h5 fw-bold mb-3" id="lesson-title"></h2>
+                <div id="lesson-continuous" hidden></div>
+                <div id="slide-presentation">
                 <canvas id="lesson-slide" class="practice-slide" role="img"></canvas>
                 <div id="lesson-slide-mobile" class="practice-slide-mobile"></div>
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
@@ -167,15 +169,18 @@ export async function mountPractice(root, navigate) {
                   <h3 class="h6 fw-bold" id="slide-notes-title">Explanation</h3>
                   <p id="slide-notes" class="text-secondary"></p>
                 </section>
-                <section class="border-top pt-3 mt-3" aria-labelledby="clarification-title">
+                </div>
+                <section class="border-top pt-3 mt-3">
+                  <div id="slide-clarification">
                   <h3 class="h6 fw-bold" id="clarification-title">Explore this slide</h3>
-                  <p class="small text-secondary">Expand the slide or ask a question. Each response costs 10 credits.</p>
+                  <p class="small text-secondary" id="clarification-help">Expand the slide or ask a question. Each response costs 10 credits.</p>
                   <button class="btn btn-outline-success btn-sm" id="expand-slide" type="button" disabled>Explain this slide further · 10 credits</button>
                   <form id="clarification-form" class="mt-3">
-                    <label class="form-label" for="clarification-question">Ask about this slide</label>
+                    <label class="form-label" id="clarification-question-label" for="clarification-question">Ask about this slide</label>
                     <textarea class="form-control" id="clarification-question" rows="2" maxlength="600" required></textarea>
                     <button class="btn btn-outline-success btn-sm mt-2" id="ask-clarification" type="submit" disabled>Ask AI · 10 credits</button>
                   </form>
+                  </div>
                   <p id="clarification-status" class="small text-secondary mt-2 mb-0" role="status"></p>
                   <div id="clarification-generation-status" class="ai-generation-status mt-2" role="status" hidden></div>
                   <button class="btn btn-link btn-sm px-0" id="retry-explanations" type="button" hidden>Retry loading explanations</button>
@@ -184,6 +189,7 @@ export async function mountPractice(root, navigate) {
                 <div class="d-flex flex-wrap gap-2 mt-3">
                   <button class="btn btn-outline-success" id="save-slides" type="button">Save slides</button>
                   <button class="btn btn-primary" id="export-pptx" type="button">Download PowerPoint</button>
+                  <button class="btn btn-primary" id="export-lesson-text" type="button" hidden>Download text</button>
                   <button class="btn btn-outline-success" id="generate-voice" type="button">Generate voiceover · 45 credits</button>
                   <button class="btn btn-outline-secondary" id="save-audio" type="button" hidden>Save audio</button>
                 </div>
@@ -210,6 +216,7 @@ export async function mountPractice(root, navigate) {
   const lessonView = root.querySelector("#lesson-view");
   const canvas = root.querySelector("#lesson-slide");
   const mobileSlide = root.querySelector("#lesson-slide-mobile");
+  const continuousView = root.querySelector("#lesson-continuous");
   const prev = root.querySelector("#slide-prev");
   const next = root.querySelector("#slide-next");
   const voice = root.querySelector("#generate-voice");
@@ -253,23 +260,9 @@ export async function mountPractice(root, navigate) {
     const data = await apiGet("/api/tutor/credits");
     root.querySelector("#credit-balance").textContent = `${data.balance} credits`;
   }
-  function showSlide() {
-    const slide = lesson.slides[index];
-    drawSlide(canvas, slide, index + 1, lesson.slides.length);
-    canvas.setAttribute("aria-label", `${slide.title}: ${slide.points.join(". ")}${slide.diagram.steps.length ? `. Diagram: ${slide.diagram.steps.join(", then ")}` : ""}`);
-    mobileSlide.innerHTML = `
-      <h3>${escapeHtml(slide.title)}</h3>
-      <ul>${slide.points.map((point) => `<li>${escapeHtml(point)}</li>`).join("")}</ul>
-      ${slide.diagram.steps.length > 1 ? `<div class="practice-slide-diagram">
-        <h4>${escapeHtml(slide.diagram.caption || "How it works")}</h4>
-        <ol>${slide.diagram.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
-      </div>` : ""}`;
-    root.querySelector("#slide-position").textContent = `Slide ${index + 1} of ${lesson.slides.length}`;
-    root.querySelector("#slide-notes").textContent = slide.narration;
-    prev.disabled = explanationBusy || index === 0;
-    next.disabled = explanationBusy || index === lesson.slides.length - 1;
-    clarificationResults.replaceChildren();
-    for (const item of explanations.filter((entry) => Number(entry.slideIndex) === index)) {
+  function renderExplanationResults(container, partIndex) {
+    container.replaceChildren();
+    for (const item of explanations.filter((entry) => Number(entry.slideIndex) === partIndex)) {
       const section = document.createElement("section");
       section.className = "border rounded p-3 mt-3";
       const heading = document.createElement("p");
@@ -280,8 +273,122 @@ export async function mountPractice(root, navigate) {
       text.style.whiteSpace = "pre-wrap";
       text.textContent = item.explanation;
       section.append(heading, text);
-      clarificationResults.append(section);
+      if (lesson.format === "continuous" && item.mode === "question") {
+        const key = `explanation:${lesson.id}:${item.id}`;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn btn-outline-success btn-sm mt-2";
+        const updateButton = () => {
+          const saved = getSavedItems("slides").some((entry) => entry.key === key);
+          button.disabled = saved;
+          button.textContent = saved ? "Saved to this device" : "Save Dig deeper";
+        };
+        button.textContent = "Save Dig deeper";
+        try {
+          updateButton();
+        } catch (error) {
+          report(error);
+        }
+        button.addEventListener("click", () => {
+          try {
+            const topicEntry = catalog.topics.find((entry) => String(entry.id) === String(lesson.topicId));
+            if (!topicEntry || typeof topicEntry.title !== "string" || !topicEntry.title.trim()) {
+              throw new Error("The lesson topic is unavailable. Could not save this answer.");
+            }
+            if (!Number.isSafeInteger(Number(item.id)) || Number(item.id) < 1 || typeof item.question !== "string" || !item.question.trim()) {
+              throw new Error("The answer is invalid and could not be saved.");
+            }
+            if (!getSavedItems("slides").some((entry) => entry.key === key)) {
+              toggleSavedItem("slides", {
+                key,
+                format: "dig-deeper",
+                title: item.question,
+                topicTitle: topicEntry.title,
+                sectionTitle: lesson.sections[partIndex].title,
+                explanation: item.explanation
+              });
+            }
+            updateButton();
+            showToast("Dig deeper saved on this device.", "success");
+          } catch (error) {
+            report(error);
+          }
+        });
+        section.append(button);
+      }
+      container.append(section);
     }
+  }
+  function renderContinuousResults() {
+    continuousView.querySelectorAll("[data-section-results]").forEach((container) => {
+      renderExplanationResults(container, Number(container.dataset.sectionResults));
+    });
+  }
+  function showSlide() {
+    if (lesson.format === "continuous") {
+      continuousView.innerHTML = lesson.sections.map((section, sectionIndex) => `
+        <section class="border-bottom pb-3 mb-3">
+          <h3 class="h5 fw-bold">${escapeHtml(section.title)}</h3>
+          <div class="text-break" style="white-space: pre-wrap">${escapeHtml(section.text)}</div>
+          <button class="btn btn-outline-success btn-sm mt-2" type="button" data-lesson-section="${sectionIndex}" aria-expanded="false" aria-controls="section-question-form-${sectionIndex}">Dig deeper · 25 credits</button>
+          <form id="section-question-form-${sectionIndex}" data-section-form="${sectionIndex}" class="mt-3" hidden>
+            <label class="form-label" for="section-question-${sectionIndex}">Ask about this section</label>
+            <textarea class="form-control" id="section-question-${sectionIndex}" rows="2" maxlength="600" required></textarea>
+            <button class="btn btn-outline-success btn-sm mt-2" type="submit" data-section-submit disabled>Ask AI · 25 credits</button>
+            <p class="small text-secondary mt-2 mb-0" data-section-status role="status"></p>
+            <div class="ai-generation-status mt-2" data-section-progress role="status" hidden></div>
+          </form>
+          <div data-section-results="${sectionIndex}" aria-live="polite"></div>
+        </section>`).join("");
+      continuousView.querySelectorAll("[data-lesson-section]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const sectionForm = continuousView.querySelector(`[data-section-form="${button.dataset.lessonSection}"]`);
+          sectionForm.hidden = !sectionForm.hidden;
+          button.setAttribute("aria-expanded", String(!sectionForm.hidden));
+          if (!sectionForm.hidden) sectionForm.querySelector("textarea").focus();
+        });
+      });
+      continuousView.querySelectorAll("[data-section-form]").forEach((sectionForm) => {
+        const input = sectionForm.querySelector("textarea");
+        sectionForm.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const question = input.value.trim();
+          if (!question) {
+            input.setCustomValidity("Enter a question.");
+            input.reportValidity();
+            return;
+          }
+          input.setCustomValidity("");
+          const partIndex = Number(sectionForm.dataset.sectionForm);
+          void requestExplanation("question", question, partIndex, {
+            button: sectionForm.querySelector("[data-section-submit]"),
+            input,
+            status: sectionForm.querySelector("[data-section-status]"),
+            progress: sectionForm.querySelector("[data-section-progress]"),
+            results: continuousView.querySelector(`[data-section-results="${partIndex}"]`)
+          });
+        });
+        input.addEventListener("input", () => input.setCustomValidity(""));
+      });
+      renderContinuousResults();
+      return;
+    } else {
+      const slide = lesson.slides[index];
+      drawSlide(canvas, slide, index + 1, lesson.slides.length);
+      canvas.setAttribute("aria-label", `${slide.title}: ${slide.points.join(". ")}${slide.diagram.steps.length ? `. Diagram: ${slide.diagram.steps.join(", then ")}` : ""}`);
+      mobileSlide.innerHTML = `
+        <h3>${escapeHtml(slide.title)}</h3>
+        <ul>${slide.points.map((point) => `<li>${escapeHtml(point)}</li>`).join("")}</ul>
+        ${slide.diagram.steps.length > 1 ? `<div class="practice-slide-diagram">
+          <h4>${escapeHtml(slide.diagram.caption || "How it works")}</h4>
+          <ol>${slide.diagram.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ol>
+        </div>` : ""}`;
+      root.querySelector("#slide-position").textContent = `Slide ${index + 1} of ${lesson.slides.length}`;
+      root.querySelector("#slide-notes").textContent = slide.narration;
+      prev.disabled = explanationBusy || index === 0;
+      next.disabled = explanationBusy || index === lesson.slides.length - 1;
+    }
+    renderExplanationResults(clarificationResults, index);
   }
   function updateExplanationControls() {
     if (!mounted) return;
@@ -296,7 +403,11 @@ export async function mountPractice(root, navigate) {
       else choices.enable();
     }
     voice.disabled = explanationBusy || voiceBusy;
-    if (lesson) {
+    continuousView.querySelectorAll("[data-section-submit]").forEach((button) => {
+      button.disabled = !explanationsReady || explanationBusy || lessonBusy || voiceBusy;
+    });
+    continuousView.querySelectorAll("[data-section-form] textarea").forEach((input) => { input.disabled = explanationBusy; });
+    if (lesson && lesson.format !== "continuous") {
       prev.disabled = explanationBusy || index === 0;
       next.disabled = explanationBusy || index === lesson.slides.length - 1;
     }
@@ -321,7 +432,8 @@ export async function mountPractice(root, navigate) {
       explanationsReady = true;
       retryExplanations.hidden = true;
       clarificationStatus.textContent = "";
-      showSlide();
+      if (lesson.format === "continuous") renderContinuousResults();
+      else showSlide();
     } catch (error) {
       if (generation !== explanationLoadGeneration) return;
       clarificationStatus.textContent = "Could not load saved explanations.";
@@ -349,8 +461,15 @@ export async function mountPractice(root, navigate) {
     root.querySelector("#lesson-title").textContent = lesson.title;
     root.querySelector("#lesson-empty").hidden = true;
     lessonView.hidden = false;
-    voice.hidden = lesson.hasAudio;
-    player.hidden = !lesson.hasAudio;
+    const continuous = lesson.format === "continuous";
+    continuousView.hidden = !continuous;
+    root.querySelector("#slide-presentation").hidden = continuous;
+    root.querySelector("#slide-clarification").hidden = continuous;
+    clarificationResults.hidden = continuous;
+    root.querySelector("#export-pptx").hidden = continuous;
+    root.querySelector("#export-lesson-text").hidden = !continuous;
+    voice.hidden = continuous || lesson.hasAudio;
+    player.hidden = continuous || !lesson.hasAudio;
     const audioUrl = `${getApiBaseUrl()}/api/tutor/lessons/${lesson.id}/audio`;
     player.querySelector("audio").src = lesson.hasAudio ? audioUrl : "";
     player.querySelector("a").href = `${audioUrl}?download=1`;
@@ -368,9 +487,9 @@ export async function mountPractice(root, navigate) {
       const saved = getSavedItems(kind).some((item) => item.key === String(lesson.id));
       button.textContent = kind === "audio"
         ? saved ? "Download voiceover again" : "Save voiceover offline"
-        : saved ? "Saved slides" : "Save slides";
+        : saved ? (lesson.format === "continuous" ? "Saved lesson" : "Saved slides") : (lesson.format === "continuous" ? "Save lesson" : "Save slides");
       button.disabled = saved && kind === "slides";
-      if (kind === "audio") button.hidden = !lesson.hasAudio;
+      if (kind === "audio") button.hidden = lesson.format === "continuous" || !lesson.hasAudio;
     }
   }
   function populateTopics() {
@@ -386,6 +505,56 @@ export async function mountPractice(root, navigate) {
     topicChoices.setChoices(options, "value", "label", true, true, true);
     if (topic.value !== previousTopic) pendingLesson = null;
     updateExplanationControls();
+  }
+
+  async function requestExplanation(mode, question, partIndex = index, controls = null) {
+    if (explanationBusy || !explanationsReady || lessonBusy || voiceBusy) return;
+    const request = { lessonId: lesson.id, slideIndex: partIndex, mode, question };
+    const key = JSON.stringify(request);
+    if (!pendingExplanations.has(key)) pendingExplanations.set(key, crypto.randomUUID());
+    explanationBusy = true;
+    const button = controls?.button ?? (mode === "expand" ? expand : ask);
+    const status = controls?.status ?? clarificationStatus;
+    const progress = controls?.progress ?? clarificationProgress;
+    setButtonLoading(button, true);
+    status.textContent = "";
+    stopClarificationProgress = startGenerationProgress(progress, "Creating your explanation…", 30);
+    updateExplanationControls();
+    let completed = false;
+    try {
+      const data = await apiRequest("/api/tutor/explanations", {
+        method: "POST",
+        body: {
+          ...request,
+          ...(lesson.format === "continuous" ? { expectedCost: 25 } : {}),
+          requestId: pendingExplanations.get(key)
+        }
+      });
+      if (!data.explanation || typeof data.explanation.explanation !== "string") {
+        throw new Error("The server returned an invalid explanation.");
+      }
+      pendingExplanations.delete(key);
+      if (!explanations.some((item) => Number(item.id) === Number(data.explanation.id))) {
+        explanations.push(data.explanation);
+      }
+      if (mode === "question") (controls?.input ?? clarificationQuestion).value = "";
+      status.textContent = "Explanation ready.";
+      if (controls) renderExplanationResults(controls.results, partIndex);
+      else showSlide();
+      completed = true;
+      await refreshCredits();
+    } catch (error) {
+      status.textContent = completed
+        ? "Explanation ready, but the credit balance could not be refreshed."
+        : "Could not complete the request. Retry the same request to check its result.";
+      report(error);
+    } finally {
+      stopClarificationProgress();
+      stopClarificationProgress = null;
+      explanationBusy = false;
+      setButtonLoading(button, false);
+      updateExplanationControls();
+    }
   }
 
   try {
@@ -451,48 +620,6 @@ export async function mountPractice(root, navigate) {
     retryExplanations.addEventListener("click", () => {
       if (!explanationsLoading) void loadExplanations(true);
     });
-    async function requestExplanation(mode, question) {
-      if (explanationBusy || !explanationsReady) return;
-      const request = { lessonId: lesson.id, slideIndex: index, mode, question };
-      const key = JSON.stringify(request);
-      if (!pendingExplanations.has(key)) pendingExplanations.set(key, crypto.randomUUID());
-      explanationBusy = true;
-      const button = mode === "expand" ? expand : ask;
-      setButtonLoading(button, true);
-      clarificationStatus.textContent = "";
-      stopClarificationProgress = startGenerationProgress(clarificationProgress, "Creating your explanation…", 30);
-      updateExplanationControls();
-      let completed = false;
-      try {
-        const data = await apiRequest("/api/tutor/explanations", {
-          method: "POST",
-          body: { ...request, requestId: pendingExplanations.get(key) }
-        });
-        if (!data.explanation || typeof data.explanation.explanation !== "string") {
-          throw new Error("The server returned an invalid explanation.");
-        }
-        pendingExplanations.delete(key);
-        if (!explanations.some((item) => Number(item.id) === Number(data.explanation.id))) {
-          explanations.push(data.explanation);
-        }
-        if (mode === "question") clarificationQuestion.value = "";
-        clarificationStatus.textContent = "Explanation ready.";
-        showSlide();
-        completed = true;
-        await refreshCredits();
-      } catch (error) {
-        clarificationStatus.textContent = completed
-          ? "Explanation ready, but the credit balance could not be refreshed."
-          : "Could not complete the request. Retry the same request to check its result.";
-        report(error);
-      } finally {
-        stopClarificationProgress();
-        stopClarificationProgress = null;
-        explanationBusy = false;
-        setButtonLoading(button, false);
-        updateExplanationControls();
-      }
-    }
     expand.addEventListener("click", () => { void requestExplanation("expand", ""); });
     clarificationForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -516,7 +643,8 @@ export async function mountPractice(root, navigate) {
         }
         try {
           const existing = getSavedItems(kind).find((item) => item.key === String(selectedLesson.id));
-          if (existing && kind === "slides" && Array.isArray(existing.slides) && existing.slides.length) {
+          if (existing && kind === "slides" && ((Array.isArray(existing.slides) && existing.slides.length)
+            || (Array.isArray(existing.sections) && existing.sections.length))) {
             updateSaveButtons();
             return;
           }
@@ -528,13 +656,15 @@ export async function mountPractice(root, navigate) {
             const savedSlides = {
               key: String(selectedLesson.id),
               title: selectedLesson.title,
-              slides: selectedLesson.slides
+              ...(selectedLesson.format === "continuous"
+                ? { format: "continuous", sections: selectedLesson.sections }
+                : { slides: selectedLesson.slides })
             };
             if (existing) toggleSavedItem(kind, existing);
             toggleSavedItem(kind, savedSlides);
           }
           updateSaveButtons();
-          showToast(`${kind === "slides" ? "Slides" : "Voiceover"} saved on this device.`, "success");
+          showToast(`${kind === "slides" ? (selectedLesson.format === "continuous" ? "Lesson" : "Slides") : "Voiceover"} saved on this device.`, "success");
         } catch (error) {
           report(error);
         } finally {
@@ -564,6 +694,15 @@ export async function mountPractice(root, navigate) {
       } finally {
         button.disabled = false;
       }
+    });
+    root.querySelector("#export-lesson-text").addEventListener("click", () => {
+      const text = `${lesson.title}\n\n${lesson.sections.map((section) => `${section.title}\n${section.text}`).join("\n\n")}\n`;
+      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "goodscores-lesson.txt";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
     voice.addEventListener("click", async () => {
       voiceBusy = true;

@@ -87,10 +87,14 @@ for later requests; the migration backfills each topic from its latest existing
 lesson. Each request still charges the selected tier's price and creates a separate user's lesson;
 audio and personal explanations are not shared. A topic's row is locked during
 generation to prevent concurrent requests generating duplicate lessons.
-The API saves lessons and optional AI-generated voiceover per student. Slides
-are rendered as images and exported as a PowerPoint presentation. Diagrams are
+The API saves lessons per student. Standard slides and existing slide lessons
+can have optional AI-generated voiceover and are exported as PowerPoint. New
+comprehensive lessons use continuous sections, offer a text download and have no
+voiceover. Existing saved lessons remain unchanged. Diagrams in slide lessons are
 simple text-based concept flows generated with the lesson, not separate
-image-model requests. The server retries once if a diagram has invalid steps.
+image-model requests. The server retries once if the lesson or diagram fails
+validation; validation logs contain reason codes, not lesson content. A failed
+retry does not charge student credits, although provider requests may incur costs.
 
 Apply `goodscores-prep-api/migrations/010_ai_practice.sql` to enable subject
 CBT practice. Students choose one subject and topic, optionally a subtopic,
@@ -134,12 +138,17 @@ This is a server-wide setting; coordinate changes with other users. If an audio
 file exceeds the active connection's limit, saving fails without charging credits.
 
 AI credits are separate from paid mock access. A standard lesson costs 25 credits,
-and a comprehensive lesson costs 40 credits and requests six slides with more
+and a comprehensive lesson costs 40 credits and requests continuous text with
 examples and exam-relevant detail. Standard lessons use up to 3,500 completion
 tokens per provider call; comprehensive lessons use up to 7,500. Existing lessons
-and cached lessons remain standard after the migration. Each tier has its own cache.
-An optional voiceover costs 45 credits. Students can expand a slide or ask a question
-about it for 10 credits per response; explanations are saved with the lesson.
+and cached lessons remain standard after the migration. Each tier has its own cache;
+an old comprehensive slide cache is replaced when a new comprehensive lesson is generated.
+An optional slide lesson voiceover costs 45 credits. Slide explanations cost 10
+credits per response; comprehensive lesson section questions cost 25 credits per
+response. Explanations are saved with the lesson. Students can also save a Dig
+deeper question and answer to Saved lessons on the device, with its topic and section.
+The app confirms the displayed 25-credit section price with the API before a new
+request; older app versions must refresh rather than charging an unexpected price.
 Failures roll back the charge. New student
 accounts receive 100 free welcome credits at registration; existing accounts
 and sales-agent accounts are not credited. Students can buy
@@ -152,9 +161,9 @@ php .\goodscores-prep-api\tools\ai-credits.php student@example.com 100 "Initial 
 ```
 
 The student header's quick-access menu shows the credit balance and activity,
-saved slides, saved audio, and bookmarked questions. Save lesson slides or
+saved lessons, saved audio, and bookmarked questions. Save lessons or
 download its generated voiceover from the lesson viewer; bookmark questions
-while reviewing a mock result. Saved slides, audio, and bookmarks are stored
+while reviewing a mock result. Saved lessons, audio, and bookmarks are stored
 on the current device and do not sync between devices. The menu also provides
 progress refresh and a device-local light/dark theme preference.
 
@@ -476,6 +485,13 @@ when the app resumes; answers cannot be saved after the deadline. The deadline
 is device-local and depends on the device clock. Untimed demos retain their
 existing automatic submission when the app is left or hidden.
 
+The mock question map can be collapsed without hiding Submit or Cancel. Students
+can bookmark a question on the current device or report it for admin review
+without leaving the exam. Offline reports remain in device storage and are
+retried periodically when the app is open online with the same account signed in. Clearing
+site data before sync deletes unsent reports. Admins review reports and can
+edit the associated bank question from **Question reports**.
+
 The Mock page lists the five most recent full mocks saved on this device.
 Cancelling a full mock requires confirmation, does not submit a score, and
 saves it locally as an attempted, cancelled mock that can be retaken. If the
@@ -502,19 +518,24 @@ at most 50 questions; the server enforces a global minimum 1.35-second interval
 between provider API requests, including discovery calls. The import is
 idempotent and reports completion only after pagination is exhausted. Admin
 edits and deletions are retained across re-imports.
+Apply `goodscores-prep-api/migrations/015_question_reports.sql` after migration
+013 before deploying question reporting.
 
 Students select a year and prepare their four subjects. The API serves locally
 stored questions when enough are available; otherwise it fetches provider pages
 and stores them idempotently in MySQL. Questions and images are saved in the
 device's IndexedDB/Cache Storage. Select **Save offline** after preparation to
 verify that the prepared exam, images and app files are ready before disconnecting.
+Account device descriptions are inferred from the browser details recorded when
+each device was registered; the exact device model may not be available. Different
+browsers or profiles on the same physical device can use separate slots.
 Browser storage can still be evicted or cleared. The mock-preparation page can be reopened offline and
 uses local questions until the saved subscription expiry. When the installed
 app opens without a connection, it restores the cached Home dashboard and
 Account snapshot. These are read-only offline; profile edits, payments, device
 management, progress sync, AI practice, and new question downloads require a
-connection. Practice explains this and links to the device's saved slides,
-voiceovers, and bookmarked questions. Saved slides and voiceovers must have
+connection. Practice explains this and links to the device's saved lessons,
+voiceovers, and bookmarked questions. Saved lessons and voiceovers must have
 been explicitly saved on that device while online. Completed offline exam
 results are stored locally and sync when the device reconnects. The existing
 device policy permits up to two authorized devices per student.

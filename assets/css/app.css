@@ -362,6 +362,11 @@ button.is-loading::before, #mock-progress.is-loading::before {
     margin-left: 14rem;
     padding-bottom: 0;
   }
+  .student-shell .install-banner-inner {
+    width: auto;
+    max-width: none;
+    margin-left: 14rem;
+  }
 }
 
 .account-tabs {
@@ -376,6 +381,9 @@ button.is-loading::before, #mock-progress.is-loading::before {
 
 .agent-tabs {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  position: sticky;
+  top: 4.25rem;
+  z-index: 25;
 }
 
 .account-tab {
@@ -648,6 +656,62 @@ a {
   max-width: 1360px;
 }
 
+.exam-toolbar-title {
+  font-size: .85rem;
+  white-space: nowrap;
+}
+
+.exam-subject-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.exam-subject-tab {
+  min-width: 0;
+  overflow: hidden;
+  padding: .35rem 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: .78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exam-subject-tab[aria-pressed="true"] {
+  border-bottom-color: var(--green-light);
+  color: var(--green);
+  font-weight: 700;
+}
+
+.exam-subject-tab:focus-visible {
+  outline: 2px solid var(--green-light);
+  outline-offset: -2px;
+}
+
+.exam-map-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  cursor: pointer;
+}
+
+.exam-map-summary::after {
+  content: "▾";
+}
+
+details:not([open]) > .exam-map-summary::after {
+  content: "▸";
+}
+
+#bookmark-question[aria-pressed="true"] .ui-icon {
+  fill: currentColor;
+}
+
 .question-map {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -660,6 +724,7 @@ a {
 .question-map .btn {
   min-width: 0;
   padding-inline: 0.25rem;
+  font-size: .875rem;
 }
 
 .answer-choice {

@@ -3,12 +3,28 @@ import {
   getActiveExam,
   getExamResult,
   getMockProgress,
+  queueQuestionReport,
+  syncQuestionReports,
   saveExamAnswer
 } from "../questionCache.js";
 import { escapeHtml, formatQuestionText, icon, questionImage, showToast, watchQuestionImages } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
 
 const EXIT_MARKER = "goodscores-prep:exam-exit";
+const SUBJECT_TAB_LABELS = {
+  english: "English", arabic: "Arabic", civiledu: "Civic Edu.", computer: "Computer",
+  currentaffairs: "Curr. Aff.", englishlit: "English Lit.", gscience: "Gen. Sci.",
+  homeeconomics: "Home Econ.", mathematics: "Maths", government: "Govt.",
+  agriculture: "Agric.", accounting: "Accounting"
+};
+
+function subjectTabLabel(subject) {
+  if (SUBJECT_TAB_LABELS[subject.key]) return SUBJECT_TAB_LABELS[subject.key];
+  const words = subject.name.trim().split(/\s+/);
+  return subject.name.length > 12 && words.length > 1
+    ? words.map((word) => word[0]).join("").toUpperCase()
+    : subject.name;
+}
 
 export async function mountExamRunner(root) {
   root.innerHTML = `
@@ -41,34 +57,38 @@ export async function mountExamRunner(root) {
 
     content.innerHTML = `
       <div class="exam-toolbar card border-0 shadow-sm mb-3">
-        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
-          <div>
-            <p class="eyebrow mb-1">${activeExam.mode === "full" ? "Full UTME mock" : activeExam.mode === "practice" ? "AI subject practice" : "Free demo practice"}</p>
-            <h1 class="h5 fw-bold mb-0">${activeExam.mode === "practice" ? escapeHtml(activeExam.questions[0].subjectName) : activeExam.year} · ${activeExam.questions.length} questions</h1>
-          </div>
+        <div class="card-body d-flex ${activeExam.mode === "full" ? "flex-nowrap" : "flex-wrap"} justify-content-between align-items-center gap-2">
+          ${activeExam.mode === "full" ? `<h1 class="exam-toolbar-title fw-bold mb-0">Full UTME mock · ${activeExam.year}</h1>` : `<div>
+            <p class="eyebrow mb-1">${activeExam.mode === "practice" ? "AI subject practice" : "Free demo practice"}</p>
+            <h1 class="h6 fw-bold mb-0">${activeExam.mode === "practice" ? escapeHtml(activeExam.questions[0].subjectName) : activeExam.year} · ${activeExam.questions.length} questions</h1>
+          </div>`}
           <div class="d-flex align-items-center gap-2 ms-auto">
             <div class="text-end">
               <span class="small text-secondary d-block">${activeExam.mode !== "demo" ? "Time remaining" : "Time limit"}</span>
-              <strong class="fs-4 font-monospace" id="exam-timer" role="timer" aria-live="off"></strong>
+              <strong class="fs-5 font-monospace" id="exam-timer" role="timer" aria-live="off"></strong>
             </div>
-            <button class="btn btn-outline-success" id="open-calculator" type="button" aria-haspopup="dialog" aria-controls="exam-calculator">${icon("calculator")} Calculator</button>
           </div>
         </div>
       </div>
 
-      ${activeExam.mode === "full" ? '<div class="d-flex flex-wrap gap-2 mb-3" id="subject-tabs" role="group" aria-label="Choose a subject"></div>' : ""}
+      ${activeExam.mode === "full" ? '<div class="exam-subject-tabs mb-3" id="subject-tabs" role="group" aria-label="Choose a subject"></div>' : ""}
       <div class="row g-3">
         <div class="col-lg-8">
           <section class="card border-0 shadow-sm h-100" aria-labelledby="question-title">
             <div class="card-body p-3 p-md-4">
-              <div class="d-flex justify-content-between align-items-center gap-3 mb-3">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <p class="small text-secondary mb-0" id="question-progress" role="status"></p>
-                <button class="btn btn-sm btn-outline-secondary" id="clear-answer" type="button">${icon("x")} Clear answer</button>
+                <div class="d-flex align-items-center gap-2">
+                  <button class="btn btn-sm btn-outline-secondary" id="open-calculator" type="button" aria-haspopup="dialog" aria-controls="exam-calculator" aria-label="Open calculator" title="Calculator">${icon("calculator")}</button>
+                  <button class="btn btn-sm btn-outline-secondary" id="bookmark-question" type="button" aria-label="Bookmark question" title="Bookmark question" aria-pressed="false">${icon("bookmark")}</button>
+                  ${activeExam.mode !== "practice" ? `<button class="btn btn-sm btn-outline-secondary" id="report-question" type="button" aria-label="Report question" title="Report question" aria-haspopup="dialog" aria-controls="question-report-dialog">${icon("flag")}</button>` : ""}
+                  <button class="btn btn-sm btn-outline-secondary" id="clear-answer" type="button">${icon("x")} Clear answer</button>
+                </div>
               </div>
               <div id="question-panel"></div>
               <div class="d-flex justify-content-between gap-2 mt-4">
-                <button class="btn btn-outline-secondary" id="previous-question" type="button">${icon("arrow-left")} Previous</button>
-                <button class="btn btn-primary" id="next-question" type="button">Next ${icon("arrow-right")}</button>
+                <button class="btn btn-sm btn-outline-secondary" id="previous-question" type="button">${icon("arrow-left")} Previous</button>
+                <button class="btn btn-sm btn-primary" id="next-question" type="button">Next ${icon("arrow-right")}</button>
               </div>
             </div>
           </section>
@@ -76,11 +96,13 @@ export async function mountExamRunner(root) {
         <div class="col-lg-4">
           <section class="card border-0 shadow-sm" aria-labelledby="question-map-title">
             <div class="card-body p-3">
-              <div class="d-flex justify-content-between align-items-center mb-3">
-                <h2 class="h6 fw-bold mb-0" id="question-map-title">Question map</h2>
-                <span class="small text-secondary" id="answered-count"></span>
-              </div>
-              <div class="question-map" id="question-map" role="group" aria-label="Go to question"></div>
+              <details id="question-map-container" open>
+                <summary class="exam-map-summary">
+                  <span class="h6 fw-bold mb-0" id="question-map-title">Question map</span>
+                  <span class="small text-secondary" id="answered-count"></span>
+                </summary>
+                <div class="question-map mt-3" id="question-map" role="group" aria-label="Go to question"></div>
+              </details>
               <button class="btn btn-danger w-100 mt-3" id="finish-exam" type="button">${icon("file-check-2")} Submit exam</button>
               ${activeExam.mode === "full" ? '<button class="btn btn-outline-secondary w-100 mt-2" id="cancel-exam" type="button">Cancel mock</button>' : ""}
               <p class="small text-secondary mt-2 mb-0">${activeExam.mode !== "demo"
@@ -120,6 +142,23 @@ export async function mountExamRunner(root) {
           </div>
         </div>
       </dialog>
+
+      ${activeExam.mode !== "practice" ? `<dialog class="exam-confirm" id="question-report-dialog" aria-labelledby="question-report-title">
+        <form id="question-report-form" class="p-4">
+          <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+            <h2 class="h5 fw-bold mb-0" id="question-report-title">Report question</h2>
+            <button class="btn-close" id="close-question-report" type="button" aria-label="Close report"></button>
+          </div>
+          <p class="small text-secondary" id="question-report-context"></p>
+          <label class="form-label" for="question-report-reason">What is wrong with this question?</label>
+          <textarea class="form-control" id="question-report-reason" name="reason" rows="4" minlength="5" maxlength="1000" required placeholder="For example, a spelling mistake or incorrect answer"></textarea>
+          <p class="form-text">Reports are saved on this device if offline and sent when you reconnect while signed in.</p>
+          <div class="d-flex justify-content-end gap-2 mt-3">
+            <button class="btn btn-outline-secondary" id="cancel-question-report" type="button">Cancel</button>
+            <button class="btn btn-primary" id="submit-question-report" type="submit">Send report</button>
+          </div>
+        </form>
+      </dialog>` : ""}
 
       <dialog class="exam-confirm" id="finish-confirmation" aria-labelledby="finish-confirmation-title" aria-describedby="finish-confirmation-message">
         <div class="p-4">
@@ -207,7 +246,7 @@ export async function mountExamRunner(root) {
         const tabs = content.querySelector("#subject-tabs");
         renderedSubject = currentSubject;
         tabs.innerHTML = subjects.map((subject, index) => `
-          <button class="btn ${subject === currentSubject ? "btn-primary" : "btn-outline-primary"}" type="button" data-subject-index="${index}" aria-pressed="${subject === currentSubject}">${escapeHtml(subject.name)}</button>
+          <button class="exam-subject-tab" type="button" data-subject-index="${index}" aria-pressed="${subject === currentSubject}" aria-label="${escapeHtml(subject.name)}" title="${escapeHtml(subject.name)}">${escapeHtml(subjectTabLabel(subject))}</button>
         `).join("");
         tabs.querySelectorAll("[data-subject-index]").forEach((button) => {
           button.addEventListener("click", () => {
@@ -247,6 +286,17 @@ export async function mountExamRunner(root) {
       const number = currentSubject ? currentSubject.indices.indexOf(currentIndex) + 1 : currentIndex + 1;
       const total = currentSubject ? currentSubject.indices.length : exam.questions.length;
       progress.textContent = `${subjectName} · Question ${number} of ${total}`;
+      const bookmark = content.querySelector("#bookmark-question");
+      try {
+        const saved = getSavedItems("questions").some((item) => item.key === String(question.id));
+        bookmark.disabled = false;
+        bookmark.setAttribute("aria-pressed", String(saved));
+        bookmark.setAttribute("aria-label", saved ? "Remove question bookmark" : "Bookmark question");
+        bookmark.title = saved ? "Remove bookmark" : "Bookmark question";
+      } catch (error) {
+        bookmark.disabled = true;
+        showToast(error instanceof Error ? error.message : "Could not read bookmarks.");
+      }
       questionPanel.innerHTML = `
         <h2 class="h5 fw-bold mb-3" id="question-title">Question ${number}</h2>
         <div class="question-text mb-3">${formatQuestionText(question.question)}</div>
@@ -357,6 +407,59 @@ export async function mountExamRunner(root) {
         showToast(error instanceof Error ? error.message : "Could not clear the answer.");
       }
     });
+    content.querySelector("#bookmark-question").addEventListener("click", (event) => {
+      try {
+        const question = exam.questions[currentIndex];
+        const saved = toggleSavedItem("questions", { key: String(question.id), question });
+        event.currentTarget.setAttribute("aria-pressed", String(saved));
+        event.currentTarget.setAttribute("aria-label", saved ? "Remove question bookmark" : "Bookmark question");
+        event.currentTarget.title = saved ? "Remove bookmark" : "Bookmark question";
+        showToast(saved ? "Question bookmarked on this device." : "Bookmark removed.", "success");
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "Could not save the bookmark.");
+      }
+    });
+    if (exam.mode !== "practice") {
+      const reportDialog = content.querySelector("#question-report-dialog");
+      const reportForm = content.querySelector("#question-report-form");
+      const reportButton = content.querySelector("#submit-question-report");
+      let reportQuestion = null;
+      content.querySelector("#report-question").addEventListener("click", () => {
+        reportQuestion = exam.questions[currentIndex];
+        reportForm.reset();
+        content.querySelector("#question-report-context").textContent = progress.textContent;
+        reportDialog.showModal();
+      });
+      content.querySelector("#close-question-report").addEventListener("click", () => reportDialog.close());
+      content.querySelector("#cancel-question-report").addEventListener("click", () => reportDialog.close());
+      reportForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!reportForm.reportValidity() || reportButton.disabled) return;
+        reportButton.disabled = true;
+        try {
+          const queued = await queueQuestionReport({
+            questionId: reportQuestion.id, subjectSlug: reportQuestion.subjectSlug,
+            year: exam.year, reason: reportForm.elements.reason.value
+          });
+          reportDialog.close();
+          if (!navigator.onLine) {
+            showToast("Report saved on this device. It will be sent when you reconnect.", "success");
+          } else {
+            showToast("Report saved on this device; sending for review.", "success");
+            syncQuestionReports(queued.userId).then(() => {
+              showToast("Question report sent for review.", "success");
+            }).catch((error) => {
+              console.error("Could not send question report.", error);
+              showToast("Some reports could not be sent and remain saved on this device. They will be retried while the app is online.", "warning");
+            });
+          }
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : "Could not save the question report.");
+        } finally {
+          reportButton.disabled = false;
+        }
+      });
+    }
     finishButton.innerHTML = `${icon("file-check-2")} ${exam.mode !== "demo" ? "Submit exam" : "Finish demo"}`;
     const finishConfirmation = content.querySelector("#finish-confirmation");
     finishButton.addEventListener("click", () => finishConfirmation.showModal());

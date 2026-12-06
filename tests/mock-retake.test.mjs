@@ -90,6 +90,12 @@ test("retakes local recent mocks without fetching questions", async () => {
   assert.equal(buttons[0].disabled, false);
 });
 
+test("prepare and recent mocks are displayed in separate cards", async () => {
+  const { root } = await setup();
+  assert.match(root.innerHTML, /Prepare a mock<\/a>[\s\S]*<\/div><\/div>\s*<section class="card[^"]*" aria-labelledby="recent-mocks-heading">/);
+  assert.match(root.innerHTML, /id="recent-mocks"/);
+});
+
 test("resumes an active exam instead of creating a retake", async () => {
   const { buttons, calls } = await setup({ activeExam: { id: "active" } });
   await buttons[0].click();

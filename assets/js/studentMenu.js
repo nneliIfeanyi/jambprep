@@ -33,7 +33,7 @@ export function mountStudentMenu(shell, refreshPage) {
         <h3 class="h6 fw-bold">AI credits</h3>
         <div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-success btn-sm" href="#/credits/activity">View activity</a><a class="btn btn-outline-success btn-sm" href="#/credits/purchase">Buy credits</a></div>
       </section>
-      <a class="student-menu-item" href="#/saved/slides">${icon("book-open")}<span>Saved slides</span><span class="student-menu-badge" data-count="slides">…</span></a>
+      <a class="student-menu-item" href="#/saved/slides">${icon("book-open")}<span>Saved lessons</span><span class="student-menu-badge" data-count="slides">…</span></a>
       <a class="student-menu-item" href="#/saved/audio">${icon("circle-play")}<span>Saved audio</span><span class="student-menu-badge" data-count="audio">…</span></a>
       <a class="student-menu-item" href="#/saved/questions">${icon("save")}<span>Bookmarked questions</span><span class="student-menu-badge" data-count="questions">…</span></a>
       <div class="student-menu-item"><span>Use light theme</span><div class="form-check form-switch mb-0"><input class="form-check-input" id="menu-theme" type="checkbox" role="switch" aria-label="Use light theme"></div></div>

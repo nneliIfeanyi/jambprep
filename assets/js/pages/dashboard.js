@@ -36,7 +36,7 @@ export async function mountDashboard(root, navigate) {
           <h1 class="h3 fw-bold">Home is not saved on this device yet</h1>
           <p class="text-secondary">Connect and sign in once to save your dashboard for offline viewing. Your device-local study items can still be opened below.</p>
           <div class="d-flex flex-wrap gap-2">
-            <a class="btn btn-outline-success" href="#/saved/slides">Saved slides</a>
+            <a class="btn btn-outline-success" href="#/saved/slides">Saved lessons</a>
             <a class="btn btn-outline-success" href="#/saved/audio">Saved voiceovers</a>
             <a class="btn btn-outline-success" href="#/saved/questions">Bookmarked questions</a>
           </div>

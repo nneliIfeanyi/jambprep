@@ -867,3 +867,68 @@ async function removeRecord(key) {
     transaction.onabort = () => reject(transaction.error || new Error("Could not remove stale local question data."));
   });
 }
+
+export async function queueQuestionReport({ questionId, subjectSlug, year, reason }) {
+  const userId = getStoredUserId();
+  if (!userId || !Number.isSafeInteger(questionId) || questionId === 0
+    || !/^[a-z0-9-]{1,50}$/.test(subjectSlug) || !Number.isInteger(year)
+    || typeof reason !== "string" || reason.trim().length < 5 || reason.length > 1000) {
+    throw new Error("The question report is invalid. Check the reason and signed-in account.");
+  }
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const clientId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  const report = { userId, clientId, questionId, subjectSlug, year, reason: reason.trim() };
+  await writeRecord({ key: `question-report:${userId}:${clientId}`, version: 1, report });
+  return report;
+}
+
+const questionReportSyncs = new Map();
+export function syncQuestionReports(userId) {
+  if (!Number.isSafeInteger(userId) || userId < 1 || userId !== getStoredUserId()) {
+    return Promise.reject(new Error("Sign in to sync your question reports."));
+  }
+  if (questionReportSyncs.has(userId)) {
+    return questionReportSyncs.get(userId).then(() => syncQuestionReports(userId));
+  }
+  const sync = (async () => {
+    const database = await openDatabase();
+    const prefix = `question-report:${userId}:`;
+    let sent = 0;
+    while (true) {
+      if (userId !== getStoredUserId()) throw new Error("Your account changed before question reports could sync.");
+      const records = await new Promise((resolve, reject) => {
+        const transaction = database.transaction(STORE_NAME, "readonly");
+        const request = transaction.objectStore(STORE_NAME).getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("Could not read saved question reports."));
+        transaction.onabort = () => reject(transaction.error || new Error("Could not read saved question reports."));
+      });
+      if (records.length === 0) return sent;
+      let firstError = null;
+      for (const record of records) {
+        if (record.version !== 1 || record.report?.userId !== userId
+          || record.key !== `${prefix}${record.report.clientId}`) {
+          throw new Error("A saved question report is invalid. Contact support.");
+        }
+        if (userId !== getStoredUserId()) throw new Error("Your account changed before question reports could sync.");
+        try {
+          const activeExam = await readRecord(ACTIVE_EXAM_KEY);
+          const preserveExamAuth = !!activeExam && (!activeExam.userId || activeExam.userId === userId);
+          const result = await apiRequest("/api/questions/reports", { method: "POST", body: record.report, preserveExamAuth });
+          if (result?.submitted !== true) throw new Error("The server returned an invalid question report response.");
+          await removeRecord(record.key);
+          sent += 1;
+        } catch (error) {
+          if (![404, 409, 422].includes(error?.status)) throw error;
+          firstError = firstError || error;
+        }
+      }
+      if (firstError) throw firstError;
+    }
+  })().finally(() => questionReportSyncs.delete(userId));
+  questionReportSyncs.set(userId, sync);
+  return sync;
+}

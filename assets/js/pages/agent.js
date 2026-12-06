@@ -20,7 +20,7 @@ const dateTime = (value) => {
 
 export async function mountAgentDashboard(root, navigate, initialTab = "dashboard") {
   root.innerHTML = `
-    <section class="container py-5">
+    <section class="container pt-0 pb-5">
       <div class="row justify-content-center">
         <div class="col-lg-9">
           <div class="text-secondary" id="agent-loading" role="status">Loading your referral performance…</div>
