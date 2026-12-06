@@ -363,7 +363,12 @@ prevents the server from displaying previously issued codes again.
 Agents register through the separate `#/agent/register` flow and sign in at
 `#/agent/login`. Registration creates a dedicated agent account and assigns a
 unique referral code immediately, and the agent dashboard
-displays its shareable link. Agent
+displays its shareable link in the Profile tab. New codes use the first three
+ASCII letters of the name (padded with `X` if necessary), a hyphen, and seven
+random letters or digits, for example `FRA-678HB8M`. Existing codes and links
+remain unchanged. The Signups tab lists attributed users, including users who
+first applied the code at checkout, with their first confirmed subscription
+payment date and current payment status. Agent
 accounts are separate from student accounts, and the same email cannot be used
 for both. Sign out before registering or signing into a different account. The
 student and agent portals have role-specific navigation; direct navigation to

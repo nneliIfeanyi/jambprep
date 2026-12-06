@@ -157,6 +157,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
               <p class="small text-secondary">${priceNote}</p>
               ${!profile.user.hasReferralPromo ? `<form id="referral-form" class="mb-3">
                 <label class="form-label" for="checkout-referral">Referral code <span class="text-secondary">(optional)</span></label>
+                <p class="form-text">The agent can see your name, email, registration date and subscription payment status and date.</p>
                 <div class="input-group">
                   <input class="form-control" id="checkout-referral" name="referralCode" maxlength="24" pattern="[A-Za-z0-9-]{4,24}" autocomplete="off">
                   <button class="btn btn-outline-success" type="submit">Apply code</button>

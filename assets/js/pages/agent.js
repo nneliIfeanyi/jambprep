@@ -18,7 +18,7 @@ const dateTime = (value) => {
   });
 };
 
-export async function mountAgentDashboard(root, navigate) {
+export async function mountAgentDashboard(root, navigate, initialTab = "dashboard") {
   root.innerHTML = `
     <section class="container py-5">
       <div class="row justify-content-center">
@@ -39,7 +39,7 @@ export async function mountAgentDashboard(root, navigate) {
       apiGet("/api/auth/me"),
       apiGet("/api/agent/payouts")
     ]);
-    const { agent, summary } = data;
+    const { agent, summary, signups } = data;
     const { eligibility, destination, requests, notifications } = payouts;
     const requestOpen = requests.some((request) => ["submitted", "processing", "held"].includes(request.status));
     const destinationFormDisabled = requestOpen ? "disabled" : "";
@@ -52,17 +52,15 @@ export async function mountAgentDashboard(root, navigate) {
           ? `You need ${eligibility.minimumCommissions - eligibility.commissionCount} more earned commission${eligibility.minimumCommissions - eligibility.commissionCount === 1 ? "" : "s"} to meet the minimum.`
           : "All eligible unpaid commissions will be included in one request.";
     content.innerHTML = `
+      <div class="account-tabs agent-tabs mb-3" role="tablist" aria-label="Agent sections">
+        ${["dashboard", "signups", "payouts", "profile"].map((section) => `<button class="account-tab" type="button" role="tab" id="agent-tab-${section}" aria-controls="agent-panel-${section}" aria-selected="${section === initialTab}" ${section === initialTab ? "" : 'tabindex="-1"'}>${section[0].toUpperCase() + section.slice(1)}</button>`).join("")}
+      </div>
+      <div id="agent-panel-dashboard" role="tabpanel" aria-labelledby="agent-tab-dashboard" tabindex="0" ${initialTab === "dashboard" ? "" : "hidden"}>
       <div class="card border-0 shadow-sm">
         <div class="card-body p-4 p-md-5">
           <p class="eyebrow">Sales agent</p>
           <h1 class="h2 fw-bold" id="agent-dashboard-title">${escapeHtml(agent.name)}'s referral dashboard</h1>
           <p class="text-secondary">Share your personal link. The 20% commission applies to each referred student's first confirmed payment only.</p>
-          <label class="form-label fw-semibold" for="referral-link">Your referral link</label>
-          <div class="input-group">
-            <input class="form-control" id="referral-link" type="url" readonly value="${escapeHtml(agent.referralUrl)}">
-            <button class="btn btn-outline-success" id="copy-referral-link" type="button">${icon("copy")} Copy link</button>
-          </div>
-          <p class="small text-secondary mt-2 mb-0">Referral code: <code>${escapeHtml(agent.referralCode)}</code></p>
           <div class="row g-3 mt-3">
             <div class="col-sm-6 col-lg-4"><div class="border rounded-3 p-3 h-100"><div class="small text-secondary">Sign-ups</div><div class="h4 mb-0">${Number(summary.signups).toLocaleString()}</div></div></div>
             <div class="col-sm-6 col-lg-4"><div class="border rounded-3 p-3 h-100"><div class="small text-secondary">First payments</div><div class="h4 mb-0">${Number(summary.paidReferrals).toLocaleString()}</div></div></div>
@@ -71,6 +69,19 @@ export async function mountAgentDashboard(root, navigate) {
             <div class="col-sm-6 col-lg-4"><div class="border rounded-3 p-3 h-100"><div class="small text-secondary">Pending</div><div class="h4 mb-0">${naira(summary.pendingNaira)}</div></div></div>
             <div class="col-sm-6 col-lg-4"><div class="border rounded-3 p-3 h-100"><div class="small text-secondary">Paid out</div><div class="h4 mb-0">${naira(summary.paidNaira)}</div></div></div>
           </div>
+        </div>
+      </div>
+      </div>
+      <div id="agent-panel-signups" role="tabpanel" aria-labelledby="agent-tab-signups" tabindex="0" ${initialTab === "signups" ? "" : "hidden"}>
+        <section class="card border-0 shadow-sm"><div class="card-body p-4">
+          <h2 class="h4 fw-bold">Signups</h2>
+          <p class="text-secondary">Users attributed to your referral, including those who applied your code at checkout. Payment status reflects confirmed subscription payments.</p>
+          ${!Array.isArray(signups) ? '<p class="text-danger" role="alert">The signup list is unavailable. Please update the API or try again later.</p>'
+            : signups.length ? `<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Name</th><th>Email</th><th>Date registered</th><th>Date paid</th><th>Payment status</th></tr></thead><tbody>${signups.map((signup) => `<tr><td>${escapeHtml(signup.name)}</td><td>${escapeHtml(signup.email)}</td><td>${dateTime(signup.registeredAt)}</td><td>${dateTime(signup.paidAt)}</td><td><span class="badge text-bg-${signup.paymentStatus === "paid" ? "success" : "secondary"}">${escapeHtml(signup.paymentStatus)}</span></td></tr>`).join("")}</tbody></table></div>` : '<p class="text-secondary">No referred users yet.</p>'}
+        </div></section>
+      </div>
+      <div id="agent-panel-payouts" role="tabpanel" aria-labelledby="agent-tab-payouts" tabindex="0" ${initialTab === "payouts" ? "" : "hidden"}>
+      <div class="card border-0 shadow-sm"><div class="card-body p-4 p-md-5">
           <section class="border rounded-3 p-3 p-md-4 mt-4" aria-labelledby="agent-payout-title">
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
               <div><h2 class="h4 fw-bold mb-1" id="agent-payout-title">Payouts</h2>
@@ -97,13 +108,48 @@ export async function mountAgentDashboard(root, navigate) {
             <h2 class="h5 fw-bold" id="agent-notifications-title">Payout notifications</h2>
             ${notifications.length ? `<div class="list-group">${notifications.map((notice) => `<div class="list-group-item ${notice.readAt ? "" : "border-success"}"><div class="d-flex justify-content-between gap-2"><strong>${escapeHtml(notice.title)}</strong><small class="text-secondary">${dateTime(notice.createdAt)}</small></div><p class="mb-1">${escapeHtml(notice.message)}</p>${notice.readAt ? "" : `<button class="btn btn-sm btn-link p-0" type="button" data-agent-notification-read="${Number(notice.id)}">Mark as read</button>`}</div>`).join("")}</div>` : '<p class="text-secondary">No payout notifications.</p>'}
           </section>
-          <button class="btn btn-outline-secondary mt-4" id="agent-logout" type="button">${icon("log-out")} Sign out</button>
         </div>
       </div>
-      <div class="mt-3">${renderProfileDetails(profile.user)}</div>
+      </div>
+      <div id="agent-panel-profile" role="tabpanel" aria-labelledby="agent-tab-profile" tabindex="0" ${initialTab === "profile" ? "" : "hidden"}>
+        ${renderProfileDetails(profile.user)}
+        <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
+          <h2 class="h5 fw-bold">Your referral</h2>
+          <label class="form-label fw-semibold" for="referral-link">Your referral link</label>
+          <div class="input-group">
+            <input class="form-control" id="referral-link" type="url" readonly value="${escapeHtml(agent.referralUrl)}">
+            <button class="btn btn-outline-success" id="copy-referral-link" type="button">${icon("copy")} Copy link</button>
+          </div>
+          <p class="small text-secondary mt-2 mb-0">Referral code: <code>${escapeHtml(agent.referralCode)}</code></p>
+        </div></section>
+      </div>
+      <button class="btn btn-outline-secondary mt-3" id="agent-logout" type="button">${icon("log-out")} Sign out</button>
     `;
     loading.hidden = true;
     content.hidden = false;
+    const tabs = Array.from(content.querySelectorAll('[role="tab"]'));
+    function selectTab(selected) {
+      for (const tab of tabs) {
+        const active = tab === selected;
+        tab.setAttribute("aria-selected", String(active));
+        tab.tabIndex = active ? 0 : -1;
+        content.querySelector(`#${tab.getAttribute("aria-controls")}`).hidden = !active;
+      }
+    }
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => selectTab(tab));
+      tab.addEventListener("keydown", (event) => {
+        let next;
+        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") next = (index + tabs.length - 1) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        selectTab(tabs[next]);
+        tabs[next].focus();
+      });
+    });
     mountProfileDetails(content, (error) => {
       if (error instanceof ApiError && error.status === 401) navigate("/agent/login");
       else showToast(error instanceof Error ? error.message : "The request could not be completed.");
@@ -122,7 +168,7 @@ export async function mountAgentDashboard(root, navigate) {
       try {
         await apiRequest("/api/agent/payout-destination", { method: "POST", body });
         showToast("Bank details submitted for admin verification.", "success");
-        await mountAgentDashboard(root, navigate);
+        await mountAgentDashboard(root, navigate, "payouts");
       } catch (error) {
         showToast(error instanceof Error ? error.message : "Could not submit bank details.");
         button.disabled = false;
@@ -139,7 +185,7 @@ export async function mountAgentDashboard(root, navigate) {
       try {
         await apiRequest("/api/agent/payouts", { method: "POST", body: {} });
         showToast("Payout request submitted.", "success");
-        await mountAgentDashboard(root, navigate);
+        await mountAgentDashboard(root, navigate, "payouts");
       } catch (error) {
         showToast(error instanceof Error ? error.message : "Could not submit the payout request.");
         button.disabled = false;
@@ -152,7 +198,7 @@ export async function mountAgentDashboard(root, navigate) {
       button.addEventListener("click", async () => {
         try {
           await apiRequest(`/api/agent/notifications/${Number(button.dataset.agentNotificationRead)}/read`, { method: "POST", body: {} });
-          await mountAgentDashboard(root, navigate);
+          await mountAgentDashboard(root, navigate, "payouts");
         } catch (error) {
           showToast(error instanceof Error ? error.message : "Could not mark notification as read.");
         }
