@@ -111,17 +111,8 @@ function updateHeaderNavigation() {
   }
   if (!auth.authenticated) {
     const route = window.location.hash.slice(1).split("?")[0];
-    const emailRoute = ["/verify-email", "/resend-verification", "/forgot-password", "/reset-password"].includes(route);
-    const accountType = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("account");
-    if (emailRoute && accountType !== "agent" && accountType !== "student") {
+    if (route.startsWith("/") && route !== "/") {
       navigation.innerHTML = "";
-      return;
-    }
-    if (route === "/agent/login" || route === "/agent/register" || (emailRoute && accountType === "agent")) {
-      navigation.innerHTML = `
-        <a class="btn btn-link nav-link" href="#/agent/login">${icon("log-in")} Agent sign in</a>
-        <a class="btn btn-primary btn-sm" href="#/agent/register">${icon("user-plus")} Agent registration</a>
-      `;
       return;
     }
     navigation.innerHTML = `
