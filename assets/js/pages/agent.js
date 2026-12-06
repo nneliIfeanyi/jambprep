@@ -3,6 +3,8 @@ import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 import { mountProfileDetails, renderProfileDetails } from "./profileDetails.js";
 
+const formatNumber = (value) => Number(value).toLocaleString("en-NG");
+
 const naira = (amount) => `₦${Number(amount).toLocaleString("en-NG", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2
