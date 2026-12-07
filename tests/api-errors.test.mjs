@@ -20,16 +20,22 @@ async function setup(fetch, apiBaseUrl = "https://example.test", examLocked = fa
   return module.namespace;
 }
 
-test("server failures and bad server responses use the server message", async () => {
-  for (const response of [
-    new Response(JSON.stringify({ message: "PHP is not configured" }), { status: 503 }),
-    new Response("<html>error</html>", { status: 500 }),
-    new Response("not json", { status: 200 }),
-    new Response("[]", { status: 200 })
+test("server failures preserve safe API messages and distinguish HTTP errors from network failures", async () => {
+  for (const { response, message } of [
+    {
+      response: new Response(JSON.stringify({ message: "The database is temporarily unavailable." }), { status: 503 }),
+      message: "The database is temporarily unavailable."
+    },
+    {
+      response: new Response("<html>error</html>", { status: 502 }),
+      message: "The server returned an error (502). Please try again shortly."
+    },
+    { response: new Response("not json", { status: 200 }), message: "Server not reachable" },
+    { response: new Response("[]", { status: 200 }), message: "Server not reachable" }
   ]) {
     const api = await setup(async () => response);
     await assert.rejects(api.apiGet("/test"), (error) =>
-      error instanceof api.ApiError && error.message === "Server not reachable" && error.status === response.status);
+      error instanceof api.ApiError && error.message === message && error.status === response.status);
   }
   const api = await setup(() => { throw new Error("Fetch should not run."); }, "");
   await assert.rejects(api.apiGet("/test"), (error) => error.message === "Server not reachable");

@@ -70,7 +70,7 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
   };
   const lesson = sections
     ? { id: 8, topicId: 1, title: "A lesson about cells", hasAudio: false, format: "continuous", sections }
-    : { id: 8, title: "Cells", hasAudio: true, slides: slides ?? [{ title: "Cells", points: ["A point"], diagram: { steps: [] }, narration: "Notes" }] };
+    : { id: 8, topicId: 1, title: "Cells", hasAudio: true, slides: slides ?? [{ title: "Cells", points: ["A point"], diagram: { steps: [] }, narration: "Notes" }] };
   const context = vm.createContext({
     URLSearchParams, Blob,
     URL: { createObjectURL(blob) { downloads.push({ blob }); return "blob:test"; }, revokeObjectURL() {} },
@@ -160,6 +160,7 @@ test("saving slides and audio keeps offline copies and never removes them from p
   assert.equal(slidesButton.textContent, "Saved slides");
   assert.equal(slidesButton.disabled, true);
   assert.equal(saved.slides.length, 1);
+  assert.equal(saved.slides[0].topicTitle, "Cells");
   assert.equal(saved.slides[0].slides.length, 1);
 
   const audioButton = elements.get("#save-audio");
@@ -315,14 +316,36 @@ test("mobile slide follows navigation and safely displays points and diagram ste
   assert.equal(elements.get("#slide-notes").textContent, "Second notes");
 });
 
-test("saved Dig deeper answers, continuous lessons and legacy slides are readable offline", async () => {
+test("saved lessons list by syllabus topic and open read-only offline content", async () => {
   const savedSource = await readFile(new URL("../assets/js/pages/saved.js", import.meta.url), "utf8");
-  const content = { innerHTML: "", querySelectorAll: () => [] };
+  let cachedHtml = null;
+  const cachedButtons = new Map();
+  const content = {
+    innerHTML: "",
+    querySelectorAll(selector) {
+      if (cachedHtml !== this.innerHTML) {
+        cachedHtml = this.innerHTML;
+        cachedButtons.clear();
+      }
+      if (cachedButtons.has(selector)) return cachedButtons.get(selector);
+      const attribute = selector === "[data-open]" ? "data-open"
+        : selector === "[data-back]" ? "data-back" : null;
+      if (!attribute) return [];
+      const matches = [...this.innerHTML.matchAll(new RegExp(`${attribute}(?:="(\\d+)")?`, "g"))];
+      const buttons = matches.map((match) => ({
+        dataset: attribute === "data-open" ? { open: match[1] } : {},
+        addEventListener(type, handler) { this.clickHandler = handler; },
+        click() { this.clickHandler?.({ currentTarget: this }); }
+      }));
+      cachedButtons.set(selector, buttons);
+      return buttons;
+    }
+  };
   const root = { innerHTML: "", querySelector: () => content };
   const items = [
-    { title: "Why <this>?", format: "dig-deeper", topicTitle: "Cells & tissue", sectionTitle: "Second <section>", explanation: "Answer & detail\nMore" },
-    { title: "Continuous", format: "continuous", sections: [{ title: "Intro <tag>", text: "First & second\nNext" }] },
-    { title: "Legacy", slides: [{ title: "Old slide", points: ["A point"], narration: "Notes" }] }
+    { key: "deep", title: "Why <this>?", format: "dig-deeper", topicTitle: "Cells & tissue", sectionTitle: "Second <section>", explanation: "Answer & detail\nMore" },
+    { key: "continuous", title: "Continuous", topicTitle: "Cells", format: "continuous", sections: [{ title: "Intro <tag>", text: "First & second\nNext" }] },
+    { key: "legacy", title: "Legacy", slides: [{ title: "Old slide", points: ["A point"], narration: "Notes" }] }
   ];
   const mocks = {
     "../api.js": { apiGet() {}, ApiError: class extends Error {} },
@@ -339,12 +362,24 @@ test("saved Dig deeper answers, continuous lessons and legacy slides are readabl
   }, { context }));
   await module.evaluate();
   await module.namespace.mountSaved(root, "slides");
+  const cellsTitlePosition = content.innerHTML.indexOf('<span class="d-block fw-semibold">Cells</span>');
+  const tissueTitlePosition = content.innerHTML.indexOf('<span class="d-block fw-semibold">Cells &amp; tissue</span>');
+  assert.ok(cellsTitlePosition >= 0 && cellsTitlePosition < tissueTitlePosition);
+  assert.doesNotMatch(content.innerHTML, /Answer &amp; detail|First &amp; second|Old slide/);
+  const openDigDeeper = content.querySelectorAll("[data-open]").find((button) => button.dataset.open === "0");
+  openDigDeeper.click();
   assert.match(content.innerHTML, /Why &lt;this&gt;\?/);
-  assert.match(content.innerHTML, /<strong>Topic:<\/strong> Cells &amp; tissue/);
+  assert.match(content.innerHTML, /<h2 class="h5 fw-bold mb-1">Cells &amp; tissue<\/h2>/);
   assert.match(content.innerHTML, /<strong>Section:<\/strong> Second &lt;section&gt;/);
   assert.match(content.innerHTML, /Answer &amp; detail\nMore/);
+  content.querySelectorAll("[data-back]")[0].click();
+  const openContinuous = content.querySelectorAll("[data-open]").find((button) => button.dataset.open === "1");
+  openContinuous.click();
   assert.match(content.innerHTML, /Intro &lt;tag&gt;/);
   assert.match(content.innerHTML, /First &amp; second\nNext/);
+  content.querySelectorAll("[data-back]")[0].click();
+  const openLegacy = content.querySelectorAll("[data-open]").find((button) => button.dataset.open === "2");
+  openLegacy.click();
   assert.match(content.innerHTML, /Slide 1 of 1/);
   assert.match(content.innerHTML, /Old slide/);
 });

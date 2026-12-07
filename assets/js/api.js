@@ -161,13 +161,12 @@ async function send(path, { method = "GET", body, csrf = false, preserveExamAuth
     throw new ApiError("Network timed out", 0);
   }
 
-  if (response.status >= 500) {
-    console.error("API server request failed.", response.status);
-    throw new ApiError("Server not reachable", response.status);
-  }
   if (response.status === 408) {
     console.error("API request timed out.", response.status);
     throw new ApiError("Network timed out", response.status);
+  }
+  if (response.status >= 500) {
+    console.error("API server request failed.", response.status);
   }
 
   let payload;
@@ -180,12 +179,22 @@ async function send(path, { method = "GET", body, csrf = false, preserveExamAuth
     }
     if (!(error instanceof SyntaxError)) throw error;
     console.error("The API returned an invalid response.", response.status);
-    throw new ApiError("Server not reachable", response.status);
+    throw new ApiError(
+      response.status >= 500
+        ? `The server returned an error (${response.status}). Please try again shortly.`
+        : "Server not reachable",
+      response.status
+    );
   }
 
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     console.error("The API returned an invalid response.", response.status);
-    throw new ApiError("Server not reachable", response.status);
+    throw new ApiError(
+      response.status >= 500
+        ? `The server returned an error (${response.status}). Please try again shortly.`
+        : "Server not reachable",
+      response.status
+    );
   }
 
   if (!response.ok) {
@@ -201,7 +210,10 @@ async function send(path, { method = "GET", body, csrf = false, preserveExamAuth
       csrfToken = null;
       updateAuthNavigation(null);
     }
-    throw new ApiError(payload.message || `The API request failed (${response.status}).`, response.status, payload.code);
+    const fallbackMessage = response.status >= 500
+      ? `The server returned an error (${response.status}). Please try again shortly.`
+      : `The API request failed (${response.status}).`;
+    throw new ApiError(payload.message || fallbackMessage, response.status, payload.code);
   }
 
   if (path === "/api/auth/me") {

@@ -1,0 +1,25 @@
+{
+  "id": "./",
+  "name": "UTME GoodScores Admin",
+  "short_name": "GoodScores Admin",
+  "description": "Installable admin workspace for managing the UTME GoodScores platform.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#6157e8",
+  "icons": [
+    {
+      "src": "../assets/icons/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "../assets/icons/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -666,8 +666,8 @@ async function renderUsers() {
   viewRoot.innerHTML = `
     <div class="page-heading"><div><p>Paginated student accounts, AI balances, and current mock access.</p></div><button class="button secondary" data-refresh>↻ Refresh</button></div>
     <div class="toolbar"><div class="search-box"><input type="search" data-user-search placeholder="Search name or email" value="${escapeHtml(userSearch)}"></div><span class="muted">${formatNumber(total)} students</span></div>
-    <section class="table-panel"><div class="table-wrap"><table><thead><tr><th>Student</th><th>Joined</th><th>AI credits</th><th>Mock simulation access</th><th></th></tr></thead><tbody>
-      ${users.length ? users.map(user => `<tr><td><strong>${escapeHtml(user.name)}</strong><small>${escapeHtml(user.email)}</small></td><td>${escapeHtml(new Date(`${user.createdAt}Z`).toLocaleDateString())}</td><td><strong>${formatNumber(user.aiCredits)}</strong></td><td>${user.isSubscribed ? `<span class="status active">Subscribed</span><small>Expires ${escapeHtml(new Date(`${user.accessExpiresAt}Z`).toLocaleDateString())}</small>` : '<span class="status neutral">Not subscribed</span>'}</td><td><div class="table-actions"><button class="button secondary small" data-grant="${user.id}">＋ Allocate credits</button></div></td></tr>`).join("") : '<tr><td colspan="5" class="table-empty">No students found.</td></tr>'}
+    <section class="table-panel"><div class="table-wrap"><table><thead><tr><th>Student</th><th>Joined</th><th>AI credits</th><th>Mock simulation access</th><th>Actions</th></tr></thead><tbody>
+      ${users.length ? users.map(user => `<tr><td><strong>${escapeHtml(user.name)}</strong><small>${escapeHtml(user.email)}</small></td><td>${escapeHtml(new Date(`${user.createdAt}Z`).toLocaleDateString())}</td><td><strong>${formatNumber(user.aiCredits)}</strong></td><td>${user.isSubscribed ? `<span class="status active">Subscribed</span><small>Expires ${escapeHtml(new Date(`${user.accessExpiresAt}Z`).toLocaleDateString())}</small>` : '<span class="status neutral">Not subscribed</span>'}</td><td><div class="table-actions">${user.isSubscribed ? "" : `<button class="button primary small" data-grant-subscription="${Number(user.id)}">Grant 1-year access</button>`}<button class="button secondary small" data-grant="${Number(user.id)}">＋ Allocate credits</button></div></td></tr>`).join("") : '<tr><td colspan="5" class="table-empty">No students found.</td></tr>'}
     </tbody></table></div><div class="pagination"><span>Showing ${formatNumber(start)}–${formatNumber(end)} of ${formatNumber(total)}</span><div class="pagination-buttons"><button class="button secondary small" data-page="${Math.max(1, page - 1)}" ${page <= 1 ? "disabled" : ""}>Previous</button><button class="button secondary small" data-page="${page + 1}" ${end >= total ? "disabled" : ""}>Next</button></div></div></section>`;
   viewRoot.querySelector("[data-refresh]").addEventListener("click", () => renderView("users"));
   const searchField = viewRoot.querySelector("[data-user-search]");
@@ -684,6 +684,25 @@ async function renderUsers() {
     renderView("users");
   }));
   viewRoot.querySelectorAll("[data-grant]").forEach(button => button.addEventListener("click", () => grantCredits(Number(button.dataset.grant), users.find(user => Number(user.id) === Number(button.dataset.grant)))));
+  viewRoot.querySelectorAll("[data-grant-subscription]").forEach(button => button.addEventListener("click", () => {
+    grantSubscription(Number(button.dataset.grantSubscription), users.find(user => Number(user.id) === Number(button.dataset.grantSubscription)));
+  }));
+}
+
+async function grantSubscription(userId, user) {
+  const form = await openForm(`Grant one-year mock access to ${user?.name || "student"}`, [
+    { ...addReasonField(240), help: "One-year manual access; no payment is recorded or revenue added." }
+  ], "Grant access");
+  if (!form) return;
+  await runAction(async () => {
+    const result = await request(`/api/admin/users/${userId}/subscription`, {
+      method: "POST",
+      body: { reason: form.reason }
+    });
+    const expiry = new Date(`${result.accessExpiresAt}Z`).toLocaleDateString();
+    showNotice(`One-year mock access granted through ${expiry}. No payment was recorded.`);
+    await renderView("users");
+  });
 }
 
 async function grantCredits(userId, user) {
@@ -978,7 +997,11 @@ async function renderQuestionBank() {
           <td>${formatNumber(archive.importedCount)} / ${archive.providerTotal === null ? "—" : formatNumber(archive.providerTotal)}</td>
           <td>${formatNumber(archive.pagesFetched)} · next ${formatNumber(archive.nextPage)}</td>
           <td>${archive.lastError ? `<small class="question-error">${escapeHtml(archive.lastError)}</small>` : escapeHtml(archive.lastSyncedAt ? formatWAT(archive.lastSyncedAt) : "Not started")}</td>
-          <td>${archive.status === "failed" ? `<button class="button secondary small" data-archive-retry="${escapeHtml(archive.subjectSlug)}" data-archive-year="${Number(archive.year)}">Retry</button>` : ""}</td>
+          <td>${archive.status === "failed"
+            ? `<button class="button secondary small" data-archive-retry="${escapeHtml(archive.subjectSlug)}" data-archive-year="${Number(archive.year)}">Retry</button>`
+            : ["pending", "running"].includes(archive.status)
+              ? `<button class="button secondary small" data-archive-fetch="${escapeHtml(archive.subjectSlug)}" data-archive-year="${Number(archive.year)}">${archive.status === "pending" ? "Fetch" : "Fetch next"}</button>`
+              : ""}</td>
         </tr>`).join("") : '<tr><td class="table-empty" colspan="7">No archive partitions found. Discover the SdashAPI catalog to begin.</td></tr>'}
       </tbody></table></div>
       <div class="pagination"><span>Showing ${formatNumber(start)}–${formatNumber(end)} of ${formatNumber(data.total)}</span><div class="pagination-buttons">
@@ -1031,6 +1054,9 @@ async function renderQuestionBank() {
     renderView("question-bank");
   }));
   viewRoot.querySelectorAll("[data-archive-retry]").forEach(button => button.addEventListener("click", () => retryQuestionArchive(button.dataset.archiveRetry, Number(button.dataset.archiveYear))));
+  viewRoot.querySelectorAll("[data-archive-fetch]").forEach(button => button.addEventListener("click", () => {
+    fetchQuestionArchive(button, button.dataset.archiveFetch, Number(button.dataset.archiveYear));
+  }));
   const subjectSelect = viewRoot.querySelector("[data-question-subject]");
   const yearSelect = viewRoot.querySelector("[data-question-year]");
   subjectSelect.value = questionBankFilters.subject;
@@ -1099,6 +1125,28 @@ async function runQuestionBankStep() {
     showNotice(result.complete ? "All discovered archive pages are complete." : `Imported ${formatNumber(result.returnedCount)} questions from ${result.subjectSlug} · ${result.year}, page ${result.page}.`);
     if (activeView === "question-bank") await renderView("question-bank");
   });
+}
+
+async function fetchQuestionArchive(button, subjectSlug, year) {
+  button.disabled = true;
+  button.textContent = "Fetching…";
+  try {
+    const result = await request("/api/admin/question-bank/sync-step", {
+      method: "POST",
+      body: { subjectSlug, year }
+    });
+    if (result.status === "failed") {
+      showNotice(`Fetched ${subjectSlug} · ${year}, but the archive needs attention. Review the row error before retrying.`, "warning");
+    } else if (result.complete) {
+      showNotice(`${subjectSlug} · ${year} archive is complete.`);
+    } else {
+      showNotice(`Fetched ${subjectSlug} · ${year}, page ${result.page}. Use Fetch next to continue.`);
+    }
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : "Could not fetch this archive page.", "error");
+  } finally {
+    if (activeView === "question-bank") await renderView("question-bank");
+  }
 }
 
 async function runQuestionBankSync() {
@@ -1364,3 +1412,11 @@ async function runAction(action) {
 }
 
 start();
+
+if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" })
+      .then(registration => registration.update().catch(error => console.error("Admin app update check failed:", error)))
+      .catch(error => console.error("Admin service worker registration failed:", error));
+  });
+}

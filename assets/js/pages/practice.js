@@ -654,8 +654,10 @@ export async function mountPractice(root, navigate) {
             await saveLessonAudio(selectedLesson.id, audio);
             if (!existing) toggleSavedItem(kind, { key: String(selectedLesson.id), title: selectedLesson.title });
           } else {
+            const topicEntry = catalog.topics.find((entry) => String(entry.id) === String(selectedLesson.topicId));
             const savedSlides = {
               key: String(selectedLesson.id),
+              topicTitle: topicEntry?.title || selectedLesson.title,
               title: selectedLesson.title,
               ...(selectedLesson.format === "continuous"
                 ? { format: "continuous", sections: selectedLesson.sections }
