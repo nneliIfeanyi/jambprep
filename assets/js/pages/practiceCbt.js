@@ -4,17 +4,17 @@ import { escapeHtml, showToast } from "../dom.js";
 import { createActiveExam, getActiveExam } from "../questionCache.js";
 import { startGenerationProgress } from "../generationProgress.js";
 
-export function mountPracticeCbt(root, catalog, navigate) {
+export function mountPracticeCbt(root, catalog, navigate, createSearchableChoices) {
   root.innerHTML = `
     <details class="card border-0 shadow-sm mb-4 practice-section">
       <summary class="practice-section-toggle"><span class="h5 fw-bold mb-0">CBT Practise</span></summary>
       <div class="card-body px-4 pb-4 pt-0">
-      <p class="text-secondary">Generate challenging, original UTME-style questions that emphasize application and reasoning for one subject and topic. Generation is free while your AI credit balance is at least 50; no credits are deducted.</p>
+      <p class="text-secondary">Generation is free while your AI credit balance is at least 50; no credits are deducted.</p>
       <form id="cbt-form">
         <div class="row g-3">
-          <div class="col-md-6"><label class="form-label" for="cbt-subject">Subject</label><select class="form-select" id="cbt-subject" required></select></div>
-          <div class="col-md-6"><label class="form-label" for="cbt-topic">Syllabus topic</label><select class="form-select" id="cbt-topic" required></select></div>
-          <div class="col-md-6"><label class="form-label" for="cbt-subtopic">Subtopic (optional)</label><select class="form-select" id="cbt-subtopic" disabled></select></div>
+          <div class="col-md-6"><label class="form-label" id="cbt-subject-label" for="cbt-subject">Subject</label><select class="form-select" id="cbt-subject" required></select></div>
+          <div class="col-md-6"><label class="form-label" id="cbt-topic-label" for="cbt-topic">Syllabus topic</label><select class="form-select" id="cbt-topic" required></select></div>
+          <div class="col-md-6"><label class="form-label" id="cbt-subtopic-label" for="cbt-subtopic">Subtopic (optional)</label><select class="form-select" id="cbt-subtopic" disabled></select></div>
           <div class="col-sm-3"><label class="form-label" for="cbt-count">Questions</label><input class="form-control" id="cbt-count" type="number" min="20" max="60" step="1" value="20" required></div>
           <div class="col-sm-3"><label class="form-label" for="cbt-duration">Minutes</label><input class="form-control" id="cbt-duration" type="number" min="10" max="60" step="1" value="30" required></div>
         </div>
@@ -35,6 +35,9 @@ export function mountPracticeCbt(root, catalog, navigate) {
   const progress = root.querySelector("#cbt-generation-status");
   const submit = form.querySelector('button[type="submit"]');
   const retrySubtopics = root.querySelector("#cbt-retry-subtopics");
+  const subjectChoices = createSearchableChoices(subject, { labelId: "cbt-subject-label", searchPlaceholderValue: "Search subjects" });
+  const topicChoices = createSearchableChoices(topic, { labelId: "cbt-topic-label", searchPlaceholderValue: "Search topics or sections" });
+  const subtopicChoices = createSearchableChoices(subtopic, { labelId: "cbt-subtopic-label", searchPlaceholderValue: "Search subtopics" });
   let mounted = true;
   let subtopicGeneration = 0;
   let pendingRequest = null;
@@ -52,26 +55,39 @@ export function mountPracticeCbt(root, catalog, navigate) {
   async function loadSubtopics(isRetry = false) {
     const generation = ++subtopicGeneration;
     subtopic.disabled = true;
+    subtopicChoices.disable();
     submit.disabled = true;
     retrySubtopics.hidden = !isRetry;
-    subtopic.innerHTML = '<option value="">Loading subtopics…</option>';
+    subtopicChoices.setChoices(
+      [{ value: "", label: "Loading subtopics…", selected: true, placeholder: true }],
+      "value", "label", true, true, true
+    );
     if (!topic.value) {
-      subtopic.innerHTML = '<option value="">No topic selected</option>';
+      subtopicChoices.setChoices(
+        [{ value: "", label: "No topic selected", selected: true, placeholder: true }],
+        "value", "label", true, true, true
+      );
       return;
     }
     try {
       const data = await apiGet(`/api/tutor/topics/${encodeURIComponent(topic.value)}/subtopics`);
       if (!mounted || generation !== subtopicGeneration) return;
       if (!Array.isArray(data.subtopics)) throw new Error("Could not load syllabus subtopics.");
-      subtopic.innerHTML = '<option value="">All subtopics in this topic</option>'
-        + data.subtopics.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.text)}</option>`).join("");
+      subtopicChoices.setChoices([
+        { value: "", label: "All subtopics in this topic", selected: true, placeholder: true },
+        ...data.subtopics.map((item) => ({ value: String(Number(item.id)), label: item.text }))
+      ], "value", "label", true, true, true);
       subtopic.disabled = false;
+      subtopicChoices.enable();
       submit.disabled = generating;
       retrySubtopics.hidden = true;
       status.textContent = "";
     } catch (error) {
       if (!mounted || generation !== subtopicGeneration) return;
-      subtopic.innerHTML = '<option value="">Subtopics unavailable</option>';
+      subtopicChoices.setChoices(
+        [{ value: "", label: "Subtopics unavailable", selected: true, placeholder: true }],
+        "value", "label", true, true, true
+      );
       status.textContent = "Could not load subtopics. Retry or choose another topic.";
       retrySubtopics.hidden = false;
       report(error);
@@ -81,9 +97,13 @@ export function mountPracticeCbt(root, catalog, navigate) {
   function populateTopics() {
     pendingRequest = null;
     const topics = catalog.topics.filter((item) => String(item.document_id) === subject.value);
-    topic.innerHTML = topics.length
-      ? topics.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.section)} · ${escapeHtml(item.title)}</option>`).join("")
-      : '<option value="">No topics available</option>';
+    topicChoices.setChoices(topics.length
+      ? topics.map((item) => ({
+        value: String(Number(item.id)),
+        label: `${item.section} · ${item.title}`
+      }))
+      : [{ value: "", label: "No topics available", selected: true, placeholder: true }],
+    "value", "label", true, true, true);
     void loadSubtopics();
   }
   subject.addEventListener("change", populateTopics);
@@ -100,6 +120,9 @@ export function mountPracticeCbt(root, catalog, navigate) {
   topic.addEventListener("change", () => { pendingRequest = null; void loadSubtopics(); });
   subtopic.addEventListener("change", () => { pendingRequest = null; });
   count.addEventListener("input", () => { pendingRequest = null; });
+  form.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.target.matches(".choices__input")) event.preventDefault();
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -113,6 +136,9 @@ export function mountPracticeCbt(root, catalog, navigate) {
     }
     generating = true;
     for (const control of form.elements) control.disabled = true;
+    subjectChoices.disable();
+    topicChoices.disable();
+    subtopicChoices.disable();
     setButtonLoading(submit, true);
     status.textContent = "";
     try {
@@ -147,10 +173,20 @@ export function mountPracticeCbt(root, catalog, navigate) {
       setButtonLoading(submit, false);
       if (mounted) {
         for (const control of form.elements) control.disabled = false;
+        subjectChoices.enable();
+        topicChoices.enable();
+        subtopicChoices.enable();
         status.textContent = "";
       }
     }
   });
   populateTopics();
-  return () => { mounted = false; subtopicGeneration++; stopProgress?.(); };
+  return () => {
+    mounted = false;
+    subtopicGeneration++;
+    stopProgress?.();
+    subjectChoices.destroy();
+    topicChoices.destroy();
+    subtopicChoices.destroy();
+  };
 }

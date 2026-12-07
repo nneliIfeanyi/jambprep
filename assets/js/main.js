@@ -230,6 +230,72 @@ function refreshHeaderAuthentication() {
   });
 }
 
+function updateSearchMetadata(route, pageLabel) {
+  const isLanding = route === "/";
+  const title = isLanding
+    ? "UTME CBT Practice, AI Lessons & Mock Exams | UTME GoodScores"
+    : `${pageLabel} | UTME GoodScores`;
+  const description = isLanding
+    ? "Prepare for UTME with syllabus-based AI lessons, subject practice, and timed CBT mock exams. Choose your subjects and an available exam year."
+    : `${pageLabel} on UTME GoodScores.`;
+  const canonicalUrl = new URL("./", window.location.href);
+  canonicalUrl.search = "";
+  canonicalUrl.hash = "";
+  const imageUrl = new URL("./assets/icons/app-512.png", canonicalUrl).href;
+  const canonical = document.querySelector('link[rel="canonical"]');
+  if (canonical) canonical.href = canonicalUrl.href;
+  document.title = title;
+
+  const metadata = [
+    ['meta[name="description"]', "content", description],
+    ['meta[name="robots"]', "content", isLanding ? "index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1" : "noindex,nofollow"],
+    ['meta[property="og:title"]', "content", title],
+    ['meta[property="og:description"]', "content", description],
+    ['meta[property="og:url"]', "content", canonicalUrl.href],
+    ['meta[property="og:image"]', "content", imageUrl],
+    ['meta[name="twitter:title"]', "content", title],
+    ['meta[name="twitter:description"]', "content", description],
+    ['meta[name="twitter:image"]', "content", imageUrl]
+  ];
+  for (const [selector, attribute, value] of metadata) {
+    const element = document.querySelector(selector);
+    if (element) element.setAttribute(attribute, value);
+  }
+
+  let structuredData = document.querySelector("#site-structured-data");
+  if (!isLanding) {
+    if (structuredData) structuredData.remove();
+    return;
+  }
+  if (!structuredData) {
+    structuredData = document.createElement("script");
+    structuredData.type = "application/ld+json";
+    structuredData.id = "site-structured-data";
+    document.head.appendChild(structuredData);
+  }
+  structuredData.textContent = JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": `${canonicalUrl.href}#organization`,
+        name: "UTME GoodScores",
+        url: canonicalUrl.href,
+        logo: { "@type": "ImageObject", url: imageUrl },
+        sameAs: ["https://www.facebook.com/goodscores"]
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${canonicalUrl.href}#website`,
+        name: "UTME GoodScores",
+        url: canonicalUrl.href,
+        inLanguage: "en-NG",
+        publisher: { "@id": `${canonicalUrl.href}#organization` }
+      }
+    ]
+  });
+}
+
 function renderShell(route) {
   const pageLabels = {
     "/": "Home",
@@ -259,6 +325,7 @@ function renderShell(route) {
     "/payment/return": "Payment"
   };
   const pageLabel = pageLabels[route] || "Home";
+  updateSearchMetadata(route, pageLabel);
   const studentShell = ["/dashboard", "/account", "/practice", "/mock", "/mock/prepare", "/mock/demo", "/mock/results", "/saved/slides", "/saved/audio", "/saved/questions", "/credits/activity", "/credits/purchase"].includes(route);
   const currentSection = route === "/dashboard" ? "Home"
     : route === "/account" ? "Account"
@@ -292,10 +359,10 @@ function renderShell(route) {
           <div class="footer-content">
             <div>
               <a class="brand brand-footer" href="#/" aria-label="UTME GoodScores home">
-                <span class="brand-mark" aria-hidden="true">G</span>
+                <img class="header-app-icon" src="./assets/icons/app.svg" alt="" width="32" height="32">
                 <span>UTME <strong>GoodScores</strong></span>
               </a>
-              <p class="footer-intro"><strong>About UTME GoodScores</strong><br>UTME GoodScores helps students prepare for UTME with practice and mock exams.</p>
+              <p class="footer-intro">UTME GoodScores helps students prepare for UTME with practice and mock exams.</p>
               <p class="footer-disclaimer">Independent exam preparation. Not affiliated with JAMB.</p>
             </div>
             <nav class="footer-links" aria-label="Footer navigation">
@@ -307,8 +374,9 @@ function renderShell(route) {
             </nav>
             <nav class="footer-links" aria-label="Support contacts">
               <span>Support</span>
-              <a href="mailto:support@goodscores.com.ng">support@goodscores.com.ng</a>
-              <a href="https://wa.me/2347041184519" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>
+              <a href="mailto:support@goodscores.com.ng">${icon("mail")}<span>support@goodscores.com.ng</span></a>
+              <a href="https://wa.me/2347041184519" target="_blank" rel="noopener noreferrer">${icon("message-circle")}<span>WhatsApp</span></a>
+              <a href="https://www.facebook.com/goodscores" target="_blank" rel="noopener noreferrer">${icon("facebook")}<span>Facebook</span></a>
             </nav>
           </div>
           <div class="footer-bottom">&copy; ${new Date().getFullYear()} UTME GoodScores. All rights reserved.</div>

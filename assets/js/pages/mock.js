@@ -51,7 +51,7 @@ export async function mountMock(root, navigate) {
   </div></div>
   <section class="card border-0 shadow-sm mt-4" aria-labelledby="recent-mocks-heading"><div class="card-body p-4 p-md-5">
       <h2 class="h5 fw-bold" id="recent-mocks-heading">Recent mocks</h2>
-      <p class="small text-secondary">Retake completed or cancelled mocks using questions saved on this device. A retake starts a new two-hour attempt.</p>
+      <p class="small text-secondary">A retake starts a new two-hour attempt.</p>
       <div id="recent-mocks"><span role="status">Loading recent mocks…</span></div>
   </div></section></section>`;
 

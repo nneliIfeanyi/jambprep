@@ -3,50 +3,51 @@ import { icon } from "../dom.js";
 export function renderLanding(authNavigation) {
   const accountActions = renderLandingActions(authNavigation);
   return `
-    <section class="hero container py-5">
-      <div class="row align-items-center g-5">
+    <section class="hero container">
+      <div class="row align-items-center g-4 g-lg-5">
         <div class="col-lg-7">
-          <p class="eyebrow">UTME preparation, built for focus</p>
-          <h1 class="display-3 fw-bold">Practice with purpose.<br><span>Walk in prepared.</span></h1>
-          <p class="lead text-secondary mt-4">
-            Study syllabus topics with your AI tutor, explore lessons as slides, and prepare
-            for exam day with timed, year-specific UTME mock exams.
+          <h1 class="display-3 fw-bold">Prepare for UTME<br><span>with confidence.</span></h1>
+          <p class="lead text-secondary mt-3">
+            Study your syllabus, practise questions, and take timed mocks—all in one place.
           </p>
-          <div class="d-flex flex-wrap align-items-center gap-3 mt-4" id="landing-account-actions">${accountActions}</div>
-          <div class="mt-4 p-3 rounded-3 bg-light border">
-            <div class="small text-secondary">1-year mock access</div>
-            <div class="fs-5">
-              <del class="text-secondary">₦4,500</del>
-              <strong class="text-success ms-2">₦2,900 with a referral code</strong>
+          <div class="d-flex flex-wrap align-items-center gap-3 mt-3" id="landing-account-actions">${accountActions}</div>
+          <div class="landing-price mt-3 p-3 p-sm-4 rounded-3 border">
+            <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
+              <span class="small fw-semibold text-secondary">One year of mock access</span>
+              <span class="small text-secondary">Standard <del>₦4,500</del></span>
             </div>
-            <p class="small text-secondary mb-0 mt-1">Use a valid sales-agent referral code when you register or before your first subscription payment.</p>
+            <p class="mb-1 mt-2"><strong class="fs-4">₦2,900</strong> <span class="text-secondary">with a valid referral code</span></p>
+            <p class="small text-secondary mb-0">Enter the code during registration or before your first subscription payment. Prices may change.</p>
           </div>
           <p class="small text-secondary mt-3 mb-0">AI lessons and voiceovers use separate AI credits.</p>
         </div>
         <div class="col-lg-5">
-          <div class="exam-card card text-bg-dark border-0 shadow-lg">
-            <div class="card-body p-4 p-md-5">
-              <div class="d-flex justify-content-between align-items-center small text-uppercase fw-semibold">
-                <span><span class="status-dot me-2"></span>Full mock format</span>
-                <span class="badge rounded-pill text-bg-success">2021</span>
+          <div class="exam-preview card border-0 shadow-sm">
+            <div class="exam-preview-header p-4">
+              <div class="d-flex justify-content-between align-items-center gap-3">
+                <div>
+                  <p class="small text-uppercase fw-semibold mb-2">Mock exam preview</p>
+                  <h2 class="h4 fw-bold mb-0">Your exam, your subjects</h2>
+                </div>
+                <span class="exam-preview-icon">${icon("clipboard-list")}</span>
               </div>
-              <div class="d-flex align-items-baseline gap-2 mt-5">
-                <span class="display-1 fw-bold">180</span>
-                <span class="text-white-50">questions when available</span>
+            </div>
+            <div class="card-body p-4">
+              <div class="d-flex justify-content-between align-items-center pb-3 border-bottom">
+                <span class="small text-secondary">Timed practice</span>
+                <span class="small fw-semibold">${icon("timer")} 2 hours</span>
               </div>
-              <div class="progress mt-3" role="progressbar" aria-label="Example exam progress" aria-valuenow="43" aria-valuemin="0" aria-valuemax="100">
-                <div class="progress-bar bg-lime" style="width: 43%"></div>
+              <div class="d-flex justify-content-between align-items-baseline mt-4 mb-2">
+                <h3 class="h6 fw-bold mb-0">Choose four subjects</h3>
+                <span class="small text-secondary">Up to 180 questions</span>
               </div>
-              <div class="d-flex justify-content-between mt-3 small text-white-50">
-                <span>4 selected subjects</span>
-                <strong class="text-white">02:00:00</strong>
+              <div class="exam-subject-list">
+                <div>${icon("check")}<span>English</span><span>Selected</span></div>
+                <div>${icon("check")}<span>Mathematics</span><span>Selected</span></div>
+                <div>${icon("check")}<span>Biology</span><span>Selected</span></div>
+                <div>${icon("check")}<span>Economics</span><span>Selected</span></div>
               </div>
-              <div class="d-flex flex-wrap gap-2 mt-4">
-                <span class="badge subject-badge">English</span>
-                <span class="badge subject-badge">Mathematics</span>
-                <span class="badge subject-badge">Biology</span>
-                <span class="badge subject-badge">Economics</span>
-              </div>
+              <p class="small text-secondary mt-3 mb-0">Choose an available year when preparing your mock.</p>
             </div>
           </div>
         </div>
@@ -55,9 +56,9 @@ export function renderLanding(authNavigation) {
 
     <section class="container py-4" aria-label="Exam format">
       <div class="row g-3">
-        <div class="col-4"><div class="fact-card"><strong>180</strong><span>questions targeted per mock</span></div></div>
-        <div class="col-4"><div class="fact-card"><strong>2 hours</strong><span>timed exam session</span></div></div>
-        <div class="col-4"><div class="fact-card"><strong>One year</strong><span>per mock attempt</span></div></div>
+        <div class="col-4"><div class="fact-card"><strong>4 subjects</strong><span>English plus your selected subjects</span></div></div>
+        <div class="col-4"><div class="fact-card"><strong>Up to 180</strong><span>questions, per timed mock</span></div></div>
+        <div class="col-4"><div class="fact-card"><strong>2 hours</strong><span>for each timed mock</span></div></div>
       </div>
     </section>
 
@@ -76,7 +77,7 @@ export function renderLanding(authNavigation) {
               <span class="icon-feature">${icon("book-open")}</span>
               <span class="step-number ms-2">01</span>
               <h3 class="h5 mt-4">Explore syllabus topics</h3>
-              <p class="text-secondary mb-0">Choose a subject and topic in Practise to focus your study.</p>
+              <p class="text-secondary mb-0">Choose a subject and syllabus topic to focus your study.</p>
             </div>
           </article>
         </div>
@@ -86,7 +87,7 @@ export function renderLanding(authNavigation) {
               <span class="icon-feature">${icon("circle-play")}</span>
               <span class="step-number ms-2">02</span>
               <h3 class="h5 mt-4">Learn with your AI tutor</h3>
-              <p class="text-secondary mb-0">Create concise lesson slides, export them to PowerPoint, and add an optional downloadable voiceover.</p>
+              <p class="text-secondary mb-0">Use focused slide lessons or in-depth written lessons, then ask follow-up questions about a topic.</p>
             </div>
           </article>
         </div>
@@ -96,7 +97,7 @@ export function renderLanding(authNavigation) {
               <span class="icon-feature">${icon("timer")}</span>
               <span class="step-number ms-2">03</span>
               <h3 class="h5 mt-4">Take a timed mock</h3>
-              <p class="text-secondary mb-0">Prepare questions for your four subjects and selected year, then review your answers after the exam.</p>
+              <p class="text-secondary mb-0">Choose an available exam year, take a timed mock for your four subjects, and review your answers afterwards.</p>
             </div>
           </article>
         </div>
@@ -129,7 +130,7 @@ export function renderLanding(authNavigation) {
         </details>
         <details class="faq-item">
           <summary>How do AI credits work?</summary>
-          <div class="faq-answer">New student accounts receive 100 free AI credits on registration. A standard AI lesson costs 25 credits, a comprehensive lesson costs 40, a voiceover costs 45, and a slide explanation costs 10. AI practice generation is free but requires at least 50 credits available. Additional credit packages are available in your account.</div>
+          <div class="faq-answer">New student accounts receive 100 free AI credits on registration. A standard AI lesson costs 25 credits, a comprehensive lesson costs 40, a voiceover costs 45, slide explanations cost 10, and comprehensive lesson follow-up questions cost 25 credits. AI practice generation is free but requires at least 50 credits available. Additional credit packages are available in your account.</div>
         </details>
       </div>
     </section>
@@ -141,7 +142,7 @@ export function renderLandingActions(authNavigation) {
     return `<a class="btn btn-primary btn-lg" href="#${authNavigation.homeRoute}">${icon("layout-dashboard")} ${authNavigation.homeLabel}</a>`;
   }
   return `
-    <a class="btn btn-primary btn-lg" href="#/register">${icon("user-plus")} Create your account</a>
-    <a class="btn btn-outline-success btn-lg" href="#/login">${icon("log-in")} Sign in</a>
+    <a class="btn btn-primary btn-lg" href="#/register">${icon("user-plus")} Create account</a>
+    <a class="landing-signin-link" href="#/login">Already have an account? Sign in</a>
   `;
 }

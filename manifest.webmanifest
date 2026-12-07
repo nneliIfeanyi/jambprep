@@ -1,7 +1,7 @@
 {
   "name": "UTME GoodScores",
   "short_name": "UTME GoodScores",
-  "description": "Year-specific UTME CBT mock exams.",
+  "description": "Prepare for UTME with syllabus-based AI lessons, subject practice, and timed CBT mock exams.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

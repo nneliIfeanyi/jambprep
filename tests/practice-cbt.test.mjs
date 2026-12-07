@@ -26,6 +26,23 @@ async function setup({ activeExam = null, failure = false, requestGate = null, e
     "#cbt-status": element(), "#cbt-retry-subtopics": element(), "#cbt-generation-status": element()
   };
   const submit = element();
+  const searchableControls = [];
+  function createSearchableChoices(select, options) {
+    const choices = {
+      select,
+      options,
+      items: [],
+      setChoices(items) {
+        this.items = items;
+        select.value = items.find((item) => item.selected)?.value ?? items[0]?.value ?? "";
+      },
+      disable() { select.disabled = true; },
+      enable() { select.disabled = false; },
+      destroy() { this.destroyed = true; }
+    };
+    searchableControls.push(choices);
+    return choices;
+  }
   const form = {
     elements: [...Object.values(controls), submit],
     querySelector() { return submit; },
@@ -78,14 +95,34 @@ async function setup({ activeExam = null, failure = false, requestGate = null, e
   const dispose = module.namespace.mountPracticeCbt(root, {
     documents: [{ id: 1, name: "Biology" }],
     topics: [{ id: 2, document_id: 1, section: "Life", title: "Cells" }]
-  }, (path) => calls.push(["navigate", path]));
+  }, (path) => calls.push(["navigate", path]), createSearchableChoices);
   await new Promise((resolve) => setImmediate(resolve));
-  return { calls, context, controls, form, submit, root, dispose };
+  return { calls, context, controls, form, submit, root, dispose, searchableControls };
 }
 
 test("CBT section starts collapsed", async () => {
   const { root } = await setup();
   assert.match(root.innerHTML, /<details class="[^"]*practice-section">/);
+});
+
+test("subject, topic, and subtopic selectors use searchable lesson-style controls", async () => {
+  const { searchableControls } = await setup();
+  assert.deepEqual(searchableControls.map(({ options }) => options.searchPlaceholderValue), [
+    "Search subjects",
+    "Search topics or sections",
+    "Search subtopics"
+  ]);
+  assert.deepEqual(Array.from(searchableControls[1].items, ({ label }) => label), ["Life · Cells"]);
+  assert.deepEqual(Array.from(searchableControls[2].items, ({ label }) => label), [
+    "All subtopics in this topic",
+    "Cell structure"
+  ]);
+});
+
+test("destroys searchable selectors when leaving practice", async () => {
+  const { searchableControls, dispose } = await setup();
+  dispose();
+  assert(searchableControls.every(({ destroyed }) => destroyed));
 });
 
 test("generates the selected subtopic and starts a 60-question, 10-minute practice", async () => {

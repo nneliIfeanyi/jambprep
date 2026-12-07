@@ -155,7 +155,6 @@ export async function mountAccount(root, navigate, initialTab = null) {
           <section class="card border-0 shadow-sm mb-3" aria-labelledby="security-title">
             <div class="card-body p-4">
               <h2 class="h5 fw-bold" id="security-title">Change password</h2>
-              <p class="small text-secondary">You will remain signed in here; other sessions will need to sign in again when online.</p>
               <form id="password-form">
                 <div class="mb-3"><label class="form-label" for="current-password">Current password</label>
                   <input class="form-control" id="current-password" name="currentPassword" type="password" maxlength="1024" autocomplete="current-password" required></div>
@@ -176,7 +175,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
               ${active
                 ? `<p class="text-success fw-semibold">${icon("badge-check")} Active until ${escapeHtml(expiry.toLocaleDateString())}</p>`
                 : `<p class="text-secondary">${icon("circle-alert")} No active full-mock subscription.</p>`}
-              <p class="text-secondary">One year of full-mock access covers up to two registered browser devices. Renewing early adds one year to your current expiry.</p>
+              <p class="text-secondary">One year of full-mock access covers up to two registered browser devices.</p>
               <p class="small text-secondary">${priceNote}</p>
               ${!profile.user.hasReferralPromo ? `<form id="referral-form" class="mb-3">
                 <label class="form-label" for="checkout-referral">Referral code <span class="text-secondary">(optional)</span></label>
@@ -197,7 +196,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
                 <h2 class="h5 fw-bold mb-0" id="devices-title">Registered devices</h2>
                 <button class="btn btn-outline-secondary btn-sm" id="refresh-devices" type="button">${icon("refresh-cw")} Refresh</button>
               </div>
-              <p class="small text-secondary">Your first two browsers used for paid mocks are registered. Different browsers or profiles on the same device may count separately. Device details are based on browser information and may not show the exact model. Contact support to replace one.</p>
+              <p class="small text-secondary">Contact support to replace a device.</p>
               <div id="account-devices" role="status">Loading devices…</div>
             </div>
           </section>
@@ -218,7 +217,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
               <form id="feedback-form">
                 <label class="form-label" for="feedback-message">Your feedback</label>
                 <textarea class="form-control" id="feedback-message" name="message" rows="5" minlength="10" maxlength="2000" required></textarea>
-                <p class="form-text">Your message, name and account email will be sent to UTME GoodScores support by email. Please avoid sharing passwords or other sensitive information.</p>
+                <p class="form-text">Please avoid sharing passwords or other sensitive information.</p>
                 <button class="btn btn-outline-success" type="submit">Send feedback</button>
               </form>
             </div>

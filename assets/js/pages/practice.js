@@ -566,10 +566,6 @@ export async function mountPractice(root, navigate) {
       root.querySelector("#practice-catalog-warning").hidden = false;
       console.error("Syllabus catalog is empty: check the server database imports.");
     }
-    disposeCbt = mountPracticeCbt(root.querySelector("#practice-cbt"), catalog, navigate);
-    subject.innerHTML = catalog.documents.length
-      ? catalog.documents.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)}</option>`).join("")
-      : '<option value="">No subjects available</option>';
     const choicesOptions = {
       allowHTML: false,
       shouldSort: false,
@@ -578,8 +574,13 @@ export async function mountPractice(root, navigate) {
       itemSelectText: "",
       noResultsText: "No matches found"
     };
-    subjectChoices = new Choices(subject, { ...choicesOptions, labelId: "subject-label", searchPlaceholderValue: "Search subjects" });
-    topicChoices = new Choices(topic, { ...choicesOptions, labelId: "topic-label", searchPlaceholderValue: "Search topics or sections" });
+    const createSearchableChoices = (select, options) => new Choices(select, { ...choicesOptions, ...options });
+    disposeCbt = mountPracticeCbt(root.querySelector("#practice-cbt"), catalog, navigate, createSearchableChoices);
+    subject.innerHTML = catalog.documents.length
+      ? catalog.documents.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)}</option>`).join("")
+      : '<option value="">No subjects available</option>';
+    subjectChoices = createSearchableChoices(subject, { labelId: "subject-label", searchPlaceholderValue: "Search subjects" });
+    topicChoices = createSearchableChoices(topic, { labelId: "topic-label", searchPlaceholderValue: "Search topics or sections" });
     populateTopics();
     form.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && event.target.matches(".choices__input")) event.preventDefault();
