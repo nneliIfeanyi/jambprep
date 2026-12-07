@@ -4,8 +4,15 @@ import test from "node:test";
 import vm from "node:vm";
 
 const source = await readFile(new URL("../assets/js/pages/practiceCbt.js", import.meta.url), "utf8");
+const stylesheet = await readFile(new URL("../assets/css/app.css", import.meta.url), "utf8");
 
-async function setup({ activeExam = null, failure = false, requestGate = null, examGate = null } = {}) {
+async function setup({ activeExam = null, failure = false, requestGate = null, examGate = null, catalog = {
+  documents: [{ id: 1, name: "Biology" }, { id: 4, name: "Physics" }],
+  topics: [
+    { id: 2, document_id: 1, section: "Life", title: "Cells" },
+    { id: 5, document_id: 4, section: "Mechanics", title: "Motion" }
+  ]
+} } = {}) {
   const calls = [];
   function element(value = "") {
     let html = "";
@@ -31,7 +38,9 @@ async function setup({ activeExam = null, failure = false, requestGate = null, e
     const choices = {
       select,
       options,
-      items: [],
+      items: Array.from(select.innerHTML.matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g), (match) => ({
+        value: match[1], label: match[2]
+      })),
       setChoices(items) {
         this.items = items;
         select.value = items.find((item) => item.selected)?.value ?? items[0]?.value ?? "";
@@ -92,10 +101,7 @@ async function setup({ activeExam = null, failure = false, requestGate = null, e
     }, { context });
   });
   await module.evaluate();
-  const dispose = module.namespace.mountPracticeCbt(root, {
-    documents: [{ id: 1, name: "Biology" }],
-    topics: [{ id: 2, document_id: 1, section: "Life", title: "Cells" }]
-  }, (path) => calls.push(["navigate", path]), createSearchableChoices);
+  const dispose = module.namespace.mountPracticeCbt(root, catalog, (path) => calls.push(["navigate", path]), createSearchableChoices);
   await new Promise((resolve) => setImmediate(resolve));
   return { calls, context, controls, form, submit, root, dispose, searchableControls };
 }
@@ -112,6 +118,7 @@ test("subject, topic, and subtopic selectors use searchable lesson-style control
     "Search topics or sections",
     "Search subtopics"
   ]);
+  assert.deepEqual(searchableControls[0].items.map(({ label }) => label), ["Biology", "Physics"]);
   assert.deepEqual(Array.from(searchableControls[1].items, ({ label }) => label), ["Life · Cells"]);
   assert.deepEqual(Array.from(searchableControls[2].items, ({ label }) => label), [
     "All subtopics in this topic",
@@ -119,10 +126,32 @@ test("subject, topic, and subtopic selectors use searchable lesson-style control
   ]);
 });
 
+test("changing the subject loads its topics and subtopics", async () => {
+  const { calls, controls, searchableControls } = await setup();
+  controls["#cbt-subject"].value = "4";
+  controls["#cbt-subject"].change();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(controls["#cbt-topic"].value, "5");
+  assert.deepEqual(Array.from(searchableControls[1].items, ({ label }) => label), ["Mechanics · Motion"]);
+  assert(calls.some(([type, path]) => type === "get" && path === "/api/tutor/topics/5/subtopics"));
+});
+
+test("empty catalog shows an empty subject message and prevents submission", async () => {
+  const { searchableControls, submit, controls } = await setup({ catalog: { documents: [], topics: [] } });
+  assert.equal(searchableControls[0].items[0].label, "No subjects available");
+  assert.equal(controls["#cbt-subject"].value, "");
+  assert.equal(submit.disabled, true);
+});
+
 test("destroys searchable selectors when leaving practice", async () => {
   const { searchableControls, dispose } = await setup();
   dispose();
   assert(searchableControls.every(({ destroyed }) => destroyed));
+});
+
+test("CBT searchable dropdowns use the readable theme colors", () => {
+  assert.match(stylesheet, /#cbt-form \.choices__inner,[\s\S]*?#cbt-form \.choices__list--dropdown,[\s\S]*?background-color: var\(--bs-body-bg\);\s*color: var\(--bs-body-color\)/);
+  assert.match(stylesheet, /#cbt-form \.choices__list--dropdown \.choices__item--selectable\.is-highlighted\s*\{\s*background-color: var\(--bs-tertiary-bg\);/);
 });
 
 test("generates the selected subtopic and starts a 60-question, 10-minute practice", async () => {

@@ -54,20 +54,28 @@ button.is-loading::before, #mock-progress.is-loading::before {
 [data-bs-theme="dark"] .site-footer { background: #183a2e; color: #fff; }
 [data-bs-theme="dark"] .btn-primary { --bs-btn-color: #153a32; --bs-btn-hover-color: #153a32; --bs-btn-active-color: #153a32; }
 
-#lesson-form .choices.is-open { z-index: 5; }
+#lesson-form .choices.is-open,
+#cbt-form .choices.is-open { z-index: 5; }
 #lesson-form .choices__inner,
 #lesson-form .choices__list--dropdown,
-#lesson-form .choices[data-type*="select-one"] .choices__input {
+#lesson-form .choices[data-type*="select-one"] .choices__input,
+#cbt-form .choices__inner,
+#cbt-form .choices__list--dropdown,
+#cbt-form .choices[data-type*="select-one"] .choices__input {
   background-color: var(--bs-body-bg);
   color: var(--bs-body-color);
   border-color: var(--line);
 }
-#lesson-form .choices__list--dropdown .choices__item--selectable.is-highlighted {
+#lesson-form .choices__list--dropdown .choices__item--selectable.is-highlighted,
+#cbt-form .choices__list--dropdown .choices__item--selectable.is-highlighted {
   background-color: var(--bs-tertiary-bg);
 }
-#lesson-form .choices.is-disabled .choices__inner { opacity: .65; }
-[data-bs-theme="dark"] #lesson-form .choices[data-type*="select-one"]::after { border-top-color: var(--ink); }
-[data-bs-theme="dark"] #lesson-form .choices[data-type*="select-one"].is-open::after {
+#lesson-form .choices.is-disabled .choices__inner,
+#cbt-form .choices.is-disabled .choices__inner { opacity: .65; }
+[data-bs-theme="dark"] #lesson-form .choices[data-type*="select-one"]::after,
+[data-bs-theme="dark"] #cbt-form .choices[data-type*="select-one"]::after { border-top-color: var(--ink); }
+[data-bs-theme="dark"] #lesson-form .choices[data-type*="select-one"].is-open::after,
+[data-bs-theme="dark"] #cbt-form .choices[data-type*="select-one"].is-open::after {
   border-top-color: transparent;
   border-bottom-color: var(--ink);
 }

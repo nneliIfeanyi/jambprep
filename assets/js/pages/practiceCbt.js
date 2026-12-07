@@ -35,6 +35,9 @@ export function mountPracticeCbt(root, catalog, navigate, createSearchableChoice
   const progress = root.querySelector("#cbt-generation-status");
   const submit = form.querySelector('button[type="submit"]');
   const retrySubtopics = root.querySelector("#cbt-retry-subtopics");
+  subject.innerHTML = catalog.documents.length
+    ? catalog.documents.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)}</option>`).join("")
+    : '<option value="">No subjects available</option>';
   const subjectChoices = createSearchableChoices(subject, { labelId: "cbt-subject-label", searchPlaceholderValue: "Search subjects" });
   const topicChoices = createSearchableChoices(topic, { labelId: "cbt-topic-label", searchPlaceholderValue: "Search topics or sections" });
   const subtopicChoices = createSearchableChoices(subtopic, { labelId: "cbt-subtopic-label", searchPlaceholderValue: "Search subtopics" });
@@ -48,10 +51,6 @@ export function mountPracticeCbt(root, catalog, navigate, createSearchableChoice
     if (error instanceof ApiError && error.status === 401) navigate("/login");
     else showToast(error instanceof Error ? error.message : "Could not prepare practice.");
   };
-  subject.innerHTML = catalog.documents.length
-    ? catalog.documents.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)}</option>`).join("")
-    : '<option value="">No subjects available</option>';
-
   async function loadSubtopics(isRetry = false) {
     const generation = ++subtopicGeneration;
     subtopic.disabled = true;
