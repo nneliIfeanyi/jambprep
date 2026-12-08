@@ -23,10 +23,9 @@ export function mountAppNotifications(shell) {
       <h2 class="h4 mb-0" id="app-notification-title">Notifications</h2>
       <button class="btn btn-outline-secondary" type="button" data-close aria-label="Close notifications">×</button>
     </div>
-    <p class="small text-secondary mt-3">Enable notifications on each device to receive updates when the app is closed.</p>
+    <p class="small text-secondary mt-3">Enable notifications to receive realtime updates.</p>
     <div class="d-flex gap-2 flex-wrap mb-3">
-      <button class="btn btn-outline-success btn-sm" type="button" data-enable>Enable notifications</button>
-      <button class="btn btn-outline-secondary btn-sm" type="button" data-disable>Disable on this device</button>
+      <button class="btn btn-outline-success btn-sm" type="button" data-notification-toggle disabled>Checking notifications…</button>
     </div>
     <div data-list aria-live="polite"></div>
     <div class="d-flex gap-2 mt-3">
@@ -36,7 +35,46 @@ export function mountAppNotifications(shell) {
   const list = dialog.querySelector("[data-list]");
   const previous = dialog.querySelector("[data-prev]");
   const next = dialog.querySelector("[data-next]");
+  const toggle = dialog.querySelector("[data-notification-toggle]");
   let page = 1;
+  let subscribed = null;
+  let busy = false;
+
+  function updateToggle() {
+    toggle.textContent = subscribed === null ? "Retry notification status"
+      : subscribed ? "Disable notifications" : "Enable notifications";
+  }
+
+  async function refreshSubscriptionState() {
+    if (busy) return;
+    busy = true;
+    toggle.disabled = true;
+    toggle.textContent = "Checking notifications…";
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        subscribed = false;
+      } else {
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (!subscription) {
+          subscribed = false;
+        } else {
+          const result = await apiRequest("/api/app-notifications/subscription-status", {
+            method: "POST", body: { endpoint: subscription.endpoint }
+          });
+          if (typeof result.subscribed !== "boolean") throw new Error("Invalid notification subscription status.");
+          subscribed = result.subscribed;
+        }
+      }
+    } catch (error) {
+      subscribed = null;
+      showToast(error instanceof Error ? error.message : "Could not check notification status.");
+    } finally {
+      busy = false;
+      toggle.disabled = false;
+      updateToggle();
+    }
+  }
 
   async function load() {
     list.textContent = "Loading notifications…";
@@ -57,7 +95,12 @@ export function mountAppNotifications(shell) {
       list.textContent = error instanceof Error ? error.message : "Could not load notifications.";
     }
   }
-  trigger.addEventListener("click", () => { dialog.showModal(); dialog.classList.add("is-open"); load(); });
+  trigger.addEventListener("click", () => {
+    dialog.showModal();
+    dialog.classList.add("is-open");
+    load();
+    refreshSubscriptionState();
+  });
   dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
   previous.addEventListener("click", () => { page--; load(); });
   next.addEventListener("click", () => { page++; load(); });
@@ -69,12 +112,28 @@ export function mountAppNotifications(shell) {
     apiRequest(`/api/app-notifications/${Number(button.dataset.read)}/read`, { method: "POST", body: {} })
       .then(load).catch((error) => { button.disabled = false; showToast(error.message); });
   });
-  dialog.querySelector("[data-enable]").addEventListener("click", async (event) => {
-    const button = event.currentTarget;
-    button.disabled = true;
+  toggle.addEventListener("click", async () => {
+    if (busy) return;
+    if (subscribed === null) {
+      await refreshSubscriptionState();
+      return;
+    }
+    busy = true;
+    toggle.disabled = true;
+    let needsRefresh = false;
     try {
       if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
         throw new Error("Push notifications are not supported here. On iPhone, install the app to your home screen first.");
+      }
+      if (subscribed) {
+        const registration = await navigator.serviceWorker.ready;
+        const subscription = await registration.pushManager.getSubscription();
+        if (!subscription) throw new Error("The browser subscription no longer exists. Check notification status again.");
+        await apiRequest("/api/app-notifications/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
+        if (!await subscription.unsubscribe()) throw new Error("The browser could not remove this subscription.");
+        subscribed = false;
+        showToast("Notifications disabled on this device.", "success");
+        return;
       }
       if (await Notification.requestPermission() !== "granted") throw new Error("Notification permission was not granted.");
       const { publicKey } = await apiGet("/api/app-notifications/public-key");
@@ -93,29 +152,17 @@ export function mountAppNotifications(shell) {
         method: "POST",
         body: { ...subscription.toJSON(), contentEncoding: PushManager.supportedContentEncodings?.includes("aesgcm") && !PushManager.supportedContentEncodings.includes("aes128gcm") ? "aesgcm" : "aes128gcm", label: navigator.userAgent.slice(0, 160) }
       });
+      subscribed = true;
       showToast("Notifications enabled on this device.", "success");
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not enable notifications.");
+      showToast(error instanceof Error ? error.message : "Could not update notifications.");
+      subscribed = null;
+      needsRefresh = true;
     } finally {
-      button.disabled = false;
+      busy = false;
+      toggle.disabled = false;
+      updateToggle();
     }
-  });
-  dialog.querySelector("[data-disable]").addEventListener("click", async (event) => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    try {
-      if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("Push notifications are not supported here.");
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      if (subscription) {
-        await apiRequest("/api/app-notifications/unsubscribe", { method: "POST", body: { endpoint: subscription.endpoint } });
-        if (!await subscription.unsubscribe()) throw new Error("The browser could not remove this subscription.");
-      }
-      showToast("Notifications disabled on this device.", "success");
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not disable notifications.");
-    } finally {
-      button.disabled = false;
-    }
+    if (needsRefresh) await refreshSubscriptionState();
   });
 }

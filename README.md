@@ -23,7 +23,10 @@ configuration; set `OPENSSL_CONF` for PHP/Apache to the appropriate XAMPP
 Push requires HTTPS (localhost is supported for development), browser
 permission and a subscription on each device. On iOS/iPadOS users must install
 the app to the home screen before enabling notifications. The app inbox works
-without push permission. Account-activity pushes hide details on the lock
+without push permission. The notification panel's button enables or disables
+push for the signed-in account on that device. Deploy the updated API before
+the frontend so the button can check the subscription status.
+Account-activity pushes hide details on the lock
 screen; the signed-in inbox shows the message and time. Long general messages
 are shortened in the push display; their full text remains in the inbox.
 
