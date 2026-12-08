@@ -28,6 +28,8 @@ let questionAssetCachePaused = false;
 let questionAssetCacheProgress = "Not started. Uncached images require active Sdash access.";
 let questionReportsPage = 1;
 let activeClickButton = null;
+let appMessagePage = 1;
+let appDevicePage = 1;
 const buttonRequestStates = new WeakMap();
 const visibleToasts = new Map();
 
@@ -39,7 +41,8 @@ const TITLES = {
   users: "Platform users",
   revenue: "Revenue & agents",
   payouts: "Payout requests",
-  notifications: "Notifications"
+  notifications: "Notifications",
+  "app-notifications": "App messages"
 };
 
 function escapeHtml(value) {
@@ -310,6 +313,7 @@ async function renderView(view) {
     if (view === "revenue") await renderRevenue();
     if (view === "payouts") await renderPayouts();
     if (view === "notifications") await renderNotifications();
+    if (view === "app-notifications") await renderAppNotifications();
   } catch (error) {
     viewRoot.innerHTML = `<div class="notice error">${escapeHtml(error.message)}</div>`;
   }
@@ -935,6 +939,72 @@ async function renderNotifications() {
       await request(`/api/admin/notifications/${Number(button.dataset.emailRetry)}/retry-email`, { method: "POST", body: values });
       showNotice("Email retry queued for the notification runner.");
       await renderView("notifications");
+    });
+  }));
+}
+
+async function renderAppNotifications() {
+  const { notifications, subscriptions, totals } = await request(`/api/admin/app-notifications?messagePage=${appMessagePage}&devicePage=${appDevicePage}`);
+  viewRoot.innerHTML = `
+    <div class="page-heading"><div><p>Send app messages and track push subscriptions. Accepted pushes may still be delayed by the device.</p></div>
+      <div class="inline-actions"><button class="button secondary" data-refresh>↻ Refresh</button><button class="button primary" data-create>＋ New message</button></div></div>
+    <section class="panel"><div class="panel-heading"><div><h2>Messages</h2><p>Sent messages cannot be edited or recalled. Keep this page open while a broadcast sends. Failed attempts require a manual retry, up to five per click.</p></div></div>
+      <div class="table-wrap"><table><thead><tr><th>Date and time</th><th>Message</th><th>Audience</th><th>Status</th><th>Delivery</th><th>Actions</th></tr></thead><tbody>
+      ${notifications.length ? notifications.map(item => `<tr>
+        <td>${escapeHtml(formatWAT(item.sentAt || item.createdAt))}</td>
+        <td><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.message)}</small></td>
+        <td>${escapeHtml(item.audience)}</td><td>${escapeHtml(item.status)}</td>
+        <td>${formatNumber(item.recipients)} recipients · ${formatNumber(item.accepted)} accepted · ${formatNumber(item.outstanding)} outstanding (${formatNumber(item.failed)} failed) · ${formatNumber(item.expired)} expired${item.lastError ? `<small>${escapeHtml(item.lastError)}</small>` : ""}</td>
+        <td>${item.status === "draft"
+          ? `<button class="button secondary small" data-edit="${Number(item.id)}">Edit</button> <button class="button primary small" data-send="${Number(item.id)}">Send</button> <button class="button danger small" data-delete="${Number(item.id)}">Delete</button>`
+          : Number(item.outstanding) ? `<button class="button secondary small" data-retry="${Number(item.id)}">Retry / continue</button>` : "—"}</td>
+      </tr>`).join("") : '<tr><td colspan="6" class="table-empty">No app messages on this page.</td></tr>'}</tbody></table></div>
+      <div class="inline-actions"><button class="button secondary small" data-message-prev ${appMessagePage === 1 ? "disabled" : ""}>Previous</button><span>Page ${appMessagePage}</span><button class="button secondary small" data-message-next ${appMessagePage * 50 >= Number(totals.messages) ? "disabled" : ""}>Next</button></div></section>
+    <section class="panel"><div class="panel-heading"><div><h2>Push subscriptions</h2>
+      <p>${formatNumber(totals.users)} users · ${formatNumber(totals.devices)} active devices.</p></div></div>
+      <div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Device</th><th>Status</th><th>Last updated</th></tr></thead><tbody>
+      ${subscriptions.length ? subscriptions.map(item => `<tr><td>${escapeHtml(item.name)}<small>${escapeHtml(item.email)}</small></td>
+        <td>${escapeHtml(item.role)}</td><td>${escapeHtml(item.deviceLabel)}</td><td>${Number(item.active) ? "Active" : "Inactive"}</td>
+        <td>${escapeHtml(formatWAT(item.updatedAt))}</td></tr>`).join("") : '<tr><td colspan="5" class="table-empty">No subscriptions on this page.</td></tr>'}</tbody></table></div>
+      <div class="inline-actions"><button class="button secondary small" data-device-prev ${appDevicePage === 1 ? "disabled" : ""}>Previous</button><span>Page ${appDevicePage}</span><button class="button secondary small" data-device-next ${appDevicePage * 50 >= Number(totals.allDevices) ? "disabled" : ""}>Next</button></div></section>`;
+  viewRoot.querySelector("[data-refresh]").addEventListener("click", () => renderView("app-notifications"));
+  viewRoot.querySelector("[data-message-prev]").addEventListener("click", () => { appMessagePage--; renderView("app-notifications"); });
+  viewRoot.querySelector("[data-message-next]").addEventListener("click", () => { appMessagePage++; renderView("app-notifications"); });
+  viewRoot.querySelector("[data-device-prev]").addEventListener("click", () => { appDevicePage--; renderView("app-notifications"); });
+  viewRoot.querySelector("[data-device-next]").addEventListener("click", () => { appDevicePage++; renderView("app-notifications"); });
+  const edit = async (item) => {
+    const values = await openForm(item ? "Edit draft" : "New app message", [
+      { name: "title", label: "Title", maxLength: 120, value: item?.title },
+      { name: "message", label: "Message", type: "textarea", maxLength: 1000, value: item?.message },
+      { name: "audience", label: "Audience", type: "select", value: item?.audience || "both", options: [
+        { value: "both", label: "Students and agents" }, { value: "students", label: "Students" }, { value: "agents", label: "Sales agents" }
+      ] }
+    ], "Save draft");
+    if (!values) return;
+    await runAction(async () => {
+      await request(item ? `/api/admin/app-notifications/${Number(item.id)}` : "/api/admin/app-notifications", {
+        method: item ? "PATCH" : "POST", body: values
+      });
+      showNotice("Draft saved.");
+      await renderView("app-notifications");
+    });
+  };
+  viewRoot.querySelector("[data-create]").addEventListener("click", () => edit(null));
+  viewRoot.querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", () =>
+    edit(notifications.find(item => Number(item.id) === Number(button.dataset.edit)))));
+  viewRoot.querySelectorAll("[data-send], [data-retry], [data-delete]").forEach(button => button.addEventListener("click", async () => {
+    const action = button.dataset.send ? "send" : button.dataset.retry ? "retry" : "delete";
+    const id = Number(button.dataset[action]);
+    if (action !== "retry" && !window.confirm(action === "send" ? "Send this message? Sent messages cannot be changed." : "Delete this draft?")) return;
+    await runAction(async () => {
+      let result = await request(`/api/admin/app-notifications/${id}${action === "delete" ? "" : `/${action}`}`, {
+        method: action === "delete" ? "DELETE" : "POST", body: {}
+      });
+      while (action !== "delete" && result.delivery?.some(entry => entry.status === "pending" && Number(entry.count) > 0)) {
+        result = await request(`/api/admin/app-notifications/${id}/continue`, { method: "POST", body: {} });
+      }
+      showNotice(action === "delete" ? "Draft deleted." : "Delivery attempt completed. Check outstanding counts.");
+      await renderView("app-notifications");
     });
   }));
 }

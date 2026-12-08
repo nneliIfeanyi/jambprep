@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../assets/js/pages/mockPreparation.js", import.meta.url), "utf8");
 
-async function setup({ online = true, cached = false, saveError = null } = {}) {
+async function setup({ online = true, cached = false, saveError = null, onFetch = null } = {}) {
   const elements = new Map();
   const calls = [];
   const subjects = ["english", "biology", "chemistry", "physics"].map(slug => ({ slug, name: slug }));
@@ -26,7 +26,10 @@ async function setup({ online = true, cached = false, saveError = null } = {}) {
         classList: { add() {}, remove() {}, toggle() {} },
         addEventListener(type, handler) { this[type] = handler; },
         querySelector: element, querySelectorAll: () => [],
-        setAttribute() {}, removeAttribute() {}, focus() {}
+        attributes: {},
+        setAttribute(name, value) { this.attributes[name] = value; },
+        removeAttribute(name) { delete this.attributes[name]; },
+        focus() {}
       });
     }
     return elements.get(selector);
@@ -37,7 +40,7 @@ async function setup({ online = true, cached = false, saveError = null } = {}) {
     onboardingComplete: true,
     subjects
   };
-  const context = vm.createContext({ navigator: { onLine: online, userAgent: "Test" }, window: {}, console, URLSearchParams });
+  const context = vm.createContext({ navigator: { onLine: online, userAgent: "Test" }, window: {}, console, URLSearchParams, Error });
   let prepared;
   const mocks = {
     "../api.js": {
@@ -46,6 +49,7 @@ async function setup({ online = true, cached = false, saveError = null } = {}) {
       apiRequest: async (path, options) => {
         if (path === "/api/devices/authorize") return {};
         calls.push(options.body);
+        if (onFetch) await onFetch(options.body);
         const index = subjects.findIndex(subject => subject.slug === options.body.subjectSlug);
         return { questions: questions(options.body.subjectSlug, index), returnedCount: options.body.limit };
       }
@@ -107,4 +111,40 @@ test("reports an offline save failure without claiming success", async () => {
   await elements.get("#save-mock-offline").click();
   assert.match(elements.get("#mock-offline-status").textContent, /could not be saved/);
   assert.equal(elements.get("#save-mock-offline").disabled, false);
+});
+
+test("shows each active subject loading and enables start only after preparation", async () => {
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  let requested;
+  const started = new Promise((resolve) => { requested = resolve; });
+  const { elements } = await setup({
+    onFetch: async (body) => {
+      if (body.subjectSlug === "english") {
+        requested();
+        await pending;
+      }
+    }
+  });
+  const preparation = elements.get("#prepare-full-mock").click();
+  await started;
+  const english = elements.get("#cache-count-english");
+  assert.equal(english.attributes["data-state"], "loading");
+  assert.match(english.textContent, /Preparing.*0\/60/);
+  assert.equal(elements.get("#start-full-mock").disabled, true);
+  release();
+  await preparation;
+  assert.equal(english.attributes["data-state"], "complete");
+  assert.match(english.textContent, /Ready: 60\/60/);
+  assert.match(elements.get("#cache-count-physics").textContent, /Ready: 40\/40/);
+  assert.equal(elements.get("#start-full-mock").disabled, false);
+});
+
+test("marks a failed subject and keeps the exam unavailable", async () => {
+  const { elements } = await setup({ onFetch: async () => { throw new Error("Network unavailable"); } });
+  await elements.get("#prepare-full-mock").click();
+  assert.equal(elements.get("#cache-count-english").attributes["data-state"], "error");
+  assert.match(elements.get("#cache-count-english").textContent, /Retry/);
+  assert.match(elements.get("#mock-progress").textContent, /Network unavailable/);
+  assert.equal(elements.get("#start-full-mock").disabled, true);
 });

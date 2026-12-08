@@ -7,6 +7,32 @@ migrations.
 
 The frontend never receives the SdashAPI, Paystack, or Brevo secret keys.
 
+## App notifications
+
+Apply API migration `016_push_notifications.sql` after the preceding migrations
+and install the API Composer dependencies. Generate one VAPID key pair with
+`php tools/generate-push-keys.php` in the API directory on the server. Put the public and
+private values in `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` in the
+API's private environment, and set `WEB_PUSH_SUBJECT` to a contact `mailto:`
+address or HTTPS URL. Keep the private key secret and retain the same key pair
+across deployments; replacing it requires users to resubscribe.
+On XAMPP, key generation and push encryption also require a working OpenSSL
+configuration; set `OPENSSL_CONF` for PHP/Apache to the appropriate XAMPP
+`openssl.cnf` if OpenSSL cannot create EC keys.
+
+Push requires HTTPS (localhost is supported for development), browser
+permission and a subscription on each device. On iOS/iPadOS users must install
+the app to the home screen before enabling notifications. The app inbox works
+without push permission. Account-activity pushes hide details on the lock
+screen; the signed-in inbox shows the message and time. Long general messages
+are shortened in the push display; their full text remains in the inbox.
+
+Admins manage drafts and view sent messages and subscriptions under App
+messages. Keep the admin page open during a broadcast. Push-service acceptance
+is not proof of device delivery. No cron job runs: failed or interrupted sends
+must be retried manually from that page. Expired subscriptions are marked
+inactive. Message and device lists are paginated.
+
 ## Database setup
 
 Create a MySQL/MariaDB database, for example `goodscores_prep`, then import

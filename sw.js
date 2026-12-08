@@ -1,4 +1,4 @@
-const CACHE_NAME = "goodscores-shell-v108";
+const CACHE_NAME = "goodscores-shell-v111";
 const APP_ROOT = new URL("./", self.registration.scope).href;
 const APP_SHELL = [
   "./",
@@ -12,6 +12,7 @@ const APP_SHELL = [
   "./assets/js/generationProgress.js",
   "./assets/js/savedItems.js",
   "./assets/js/studentMenu.js",
+  "./assets/js/appNotifications.js",
   "./assets/js/main.js",
   "./assets/js/pages/landing.js",
   "./assets/js/pages/auth.js",
@@ -57,6 +58,37 @@ self.addEventListener("activate", (event) => {
     )
   );
   self.clients.claim();
+});
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (error) {
+    console.error("Could not read push notification.", error);
+  }
+  event.waitUntil(self.registration.showNotification(
+    typeof data.title === "string" ? data.title : "GoodScores",
+    {
+      body: typeof data.message === "string" ? data.message : "You have a new notification.",
+      icon: new URL("./assets/icons/app-192.png", self.registration.scope).href,
+      timestamp: Date.parse(data.sentAt) || Date.now()
+    }
+  ));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const root = new URL(APP_ROOT);
+    const existing = windows.find((client) => {
+      const url = new URL(client.url);
+      return url.origin === root.origin && (url.pathname === root.pathname || url.pathname === `${root.pathname}index.html`);
+    });
+    if (existing) return existing.focus();
+    return self.clients.openWindow(APP_ROOT);
+  })());
 });
 
 self.addEventListener("fetch", (event) => {

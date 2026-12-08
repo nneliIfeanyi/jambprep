@@ -16,6 +16,7 @@ import { icon, showToast } from "./dom.js";
 import { getActiveExam, getMockProgress, getOfflineProfile, saveOfflineProfile, syncQuestionReports } from "./questionCache.js";
 import { isInstalledPwa, mountInstallBanner } from "./pwa.js";
 import { applySavedTheme, mountStudentMenu } from "./studentMenu.js";
+import { mountAppNotifications } from "./appNotifications.js";
 import { mountCredits, mountSaved } from "./pages/saved.js";
 
 const app = document.querySelector("#app");
@@ -101,6 +102,8 @@ function updateHeaderNavigation() {
   const auth = getAuthNavigation();
   const menuTrigger = document.querySelector("#student-menu-trigger");
   if (menuTrigger) menuTrigger.hidden = !(auth.authenticated && auth.role === "student");
+  const notificationTrigger = document.querySelector("#app-notification-trigger");
+  if (notificationTrigger) notificationTrigger.hidden = !auth.authenticated;
   const landingActions = document.querySelector("#landing-account-actions");
   if (landingActions) {
     landingActions.innerHTML = renderLandingActions(auth);
@@ -129,6 +132,13 @@ function updateHeaderNavigation() {
   navigation.innerHTML = `
     <a class="btn btn-link nav-link" href="#${auth.homeRoute}">${icon("layout-dashboard")} ${auth.homeLabel}</a>
   `;
+}
+
+function updateOfflineNotice() {
+  const notice = document.querySelector("#offline-notice");
+  if (!notice) return;
+  notice.hidden = navigator.onLine;
+  notice.closest(".app-shell").classList.toggle("is-offline", !navigator.onLine);
 }
 
 function storedRoleAllowsOfflineExam() {
@@ -346,10 +356,13 @@ function renderShell(route) {
           </a>
           <nav class="ms-auto d-flex align-items-center gap-2" id="header-auth-navigation" aria-label="Main navigation">
           </nav>
+          ${studentShell || route === "/agent" ? `<button class="student-menu-trigger" id="app-notification-trigger" type="button" aria-label="Open notifications" aria-haspopup="dialog" aria-controls="app-notification-dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path></svg></button>` : ""}
           ${studentShell ? `<button class="student-menu-trigger" id="student-menu-trigger" type="button" aria-label="Open quick access menu" aria-haspopup="dialog" aria-controls="student-menu" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></button>` : ""}
         </div>
+        <div class="offline-notice" id="offline-notice" role="status" aria-live="polite" hidden>Offline mode. Some features require an internet connection.</div>
       </header>
       ${studentShell ? '<dialog class="student-menu" id="student-menu" aria-labelledby="student-menu-title"></dialog>' : ""}
+      ${studentShell || route === "/agent" ? '<dialog class="student-menu" id="app-notification-dialog" aria-labelledby="app-notification-title"></dialog>' : ""}
       ${studentShell ? `<nav class="student-nav" aria-label="Student navigation">
         ${items.map(([label, path, glyph]) => `<a href="#${path}" class="student-nav-link ${currentSection === label ? "is-active" : ""}" ${currentSection === label ? 'aria-current="page"' : ""}>${icon(glyph)}<span>${label}</span></a>`).join("")}
       </nav>` : ""}
@@ -385,6 +398,8 @@ function renderShell(route) {
     </div>
   `;
   updateHeaderNavigation();
+  updateOfflineNotice();
+  if (studentShell || route === "/agent") mountAppNotifications(app);
   if (route !== "/mock/exam") mountInstallBanner(app.querySelector(".site-header"), route);
   if (studentShell) mountStudentMenu(app, async () => {
     if (route === "/dashboard") await renderRoute();
@@ -526,6 +541,8 @@ async function renderPage(route, page) {
 }
 
 window.addEventListener("goodscores:auth-navigation-change", updateHeaderNavigation);
+window.addEventListener("online", updateOfflineNotice);
+window.addEventListener("offline", updateOfflineNotice);
 let questionReportWarningShown = false;
 function syncPendingQuestionReports() {
   const userId = getStoredUserId();

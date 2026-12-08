@@ -271,7 +271,7 @@ export async function mountMockPreparation(root, navigate) {
         <div class="col-md-6">
           <article class="border rounded-3 p-3 h-100">
             <h3 class="h6 fw-semibold">${name}</h3>
-            <p class="small text-secondary mt-2 mb-2" id="cache-count-${slug}" role="status">Waiting to prepare…</p>
+            <p class="mock-subject-status small mt-2 mb-2" id="cache-count-${slug}" role="status" aria-live="polite" data-state="waiting">Waiting to prepare…</p>
             <button class="btn btn-outline-success btn-sm" type="button" data-fetch-subject="${slug}" disabled>${icon("rotate-ccw")} Retry subject</button>
             <span class="small text-secondary ms-2">Target: ${target} questions.</span>
           </article>
@@ -279,11 +279,17 @@ export async function mountMockPreparation(root, navigate) {
       `;
     }).join("");
 
-    const updateCacheCount = async (subjectSlug) => {
+    const updateCacheCount = async (subjectSlug, state = "complete") => {
       const label = content.querySelector(`#cache-count-${subjectSlug}`);
       const record = await getQuestionSet(subjectSlug, selectedYear);
       const target = QUESTION_TARGETS[subjectSlug] ?? QUESTION_TARGETS.default;
-      label.textContent = `${Math.min(record.questions.length, target)}/${target} questions cached for ${selectedYear}.`;
+      const count = Math.min(record.questions.length, target);
+      label.setAttribute("data-state", state === "complete" && count < target ? "partial" : state);
+      label.textContent = state === "loading"
+        ? `Preparing… ${count}/${target} questions gathered.`
+        : count < target
+          ? `Prepared: ${count}/${target} questions. You can retry for more.`
+          : `Ready: ${count}/${target} questions.`;
     };
 
     async function prepareSubjects(subjectsToFetch, activeButton, refreshSubject = null) {
@@ -300,12 +306,20 @@ export async function mountMockPreparation(root, navigate) {
       subjectList.querySelectorAll("[data-fetch-subject]").forEach((button) => { button.disabled = true; });
       progress.textContent = `Preparing the ${year} mock…`;
 
+      let activeSubject = null;
       try {
         for (const subject of subjectsToFetch) {
+          activeSubject = subject;
           progress.textContent = `Preparing ${subject.name} for ${year}…`;
-          await ensureQuestionCount(subject.slug, year, QUESTION_TARGETS[subject.slug] ?? QUESTION_TARGETS.default, new Set(), subject.slug === refreshSubject);
+          const label = content.querySelector(`#cache-count-${subject.slug}`);
+          label.setAttribute("data-state", "loading");
+          label.textContent = "Preparing questions…";
+          await updateCacheCount(subject.slug, "loading");
+          await ensureQuestionCount(subject.slug, year, QUESTION_TARGETS[subject.slug] ?? QUESTION_TARGETS.default, new Set(), subject.slug === refreshSubject,
+            () => updateCacheCount(subject.slug, "loading"));
           completedSubjects.add(subject.slug);
           await updateCacheCount(subject.slug);
+          activeSubject = null;
         }
         const preparedQuestions = [];
         const usedIds = new Set();
@@ -342,8 +356,13 @@ export async function mountMockPreparation(root, navigate) {
 
         await savePreparedMock(year, preparedQuestions);
         ready = true;
-        progress.textContent = preparationSummary(year, preparedQuestions, profile.subjects);
+        progress.textContent = `${preparationSummary(year, preparedQuestions, profile.subjects)} Click Start 2-hour exam when you are ready.`;
       } catch (error) {
+        if (activeSubject) {
+          const label = content.querySelector(`#cache-count-${activeSubject.slug}`);
+          label.setAttribute("data-state", "error");
+          label.textContent = "Preparation stopped. Retry this subject.";
+        }
         reportActionError(error);
         progress.textContent = error instanceof Error
           ? `Preparation stopped: ${error.message}`
@@ -375,6 +394,7 @@ export async function mountMockPreparation(root, navigate) {
       cacheStep.hidden = false;
       content.querySelector("#cache-title").textContent = `Question cache by subject · ${selectedYear}`;
       subjectList.querySelectorAll("[id^='cache-count-']").forEach((label) => {
+        label.setAttribute("data-state", "waiting");
         label.textContent = `Waiting to prepare ${selectedYear}…`;
       });
       content.querySelector("#cache-title").focus();
@@ -410,7 +430,7 @@ export async function mountMockPreparation(root, navigate) {
   }
 }
 
-async function ensureQuestionCount(subjectSlug, year, target, usedIds, refresh = false) {
+async function ensureQuestionCount(subjectSlug, year, target, usedIds, refresh = false, onProgress = () => {}) {
   let record = await getQuestionSet(subjectSlug, year);
   let consecutiveNoGrowth = 0;
   const uniqueCount = () => record.questions.filter((question) => !usedIds.has(question.id)).length;
@@ -433,6 +453,7 @@ async function ensureQuestionCount(subjectSlug, year, target, usedIds, refresh =
     const previousCount = uniqueCount();
     const merged = await mergeQuestionSet(subjectSlug, year, response.questions);
     record = merged.record;
+    await onProgress();
     consecutiveNoGrowth = uniqueCount() === previousCount ? consecutiveNoGrowth + 1 : 0;
     if (consecutiveNoGrowth >= 2 || response.returnedCount === 0
       || (response.archiveComplete && consecutiveNoGrowth > 0)) {

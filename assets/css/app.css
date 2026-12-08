@@ -93,6 +93,7 @@ button.is-loading::before, #mock-progress.is-loading::before {
 }
 
 .student-menu-trigger svg { width: 1.4rem; height: 1.4rem; }
+#app-notification-trigger:not([hidden]) + #student-menu-trigger:not([hidden]) { margin-left: .5rem; }
 .student-menu-trigger.is-loading::before { position: absolute; margin: 0; }
 .student-menu-trigger.is-loading svg { visibility: hidden; }
 .student-menu {
@@ -114,6 +115,26 @@ button.is-loading::before, #mock-progress.is-loading::before {
 .student-menu.is-open { transform: translateX(0); }
 .student-menu::backdrop { background: rgba(10, 25, 18, .55); }
 .student-menu-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+.mock-subject-status { color: var(--bs-secondary-color); }
+.mock-subject-status[data-state="loading"] { color: var(--bs-success-text-emphasis); font-weight: 600; }
+.mock-subject-status[data-state="loading"]::before {
+  content: "";
+  display: inline-block;
+  width: .9em;
+  height: .9em;
+  margin-right: .5rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -.1em;
+  animation: mock-subject-spin .8s linear infinite;
+}
+.mock-subject-status[data-state="complete"] { color: var(--bs-success-text-emphasis); }
+.mock-subject-status[data-state="error"] { color: var(--bs-danger-text-emphasis); }
+@keyframes mock-subject-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .mock-subject-status[data-state="loading"]::before { animation: none; }
+}
 .student-menu-list { display: grid; gap: .75rem; }
 .student-menu-item, .student-menu-card {
   position: relative;
@@ -355,6 +376,9 @@ button.is-loading::before, #mock-progress.is-loading::before {
     border-top: 0;
     border-right: 1px solid var(--line);
   }
+  .student-shell.is-offline .student-nav {
+    top: calc(4.25rem + 1.5rem);
+  }
   .student-nav-link {
     flex: none;
     flex-direction: row;
@@ -488,9 +512,20 @@ a {
   position: sticky;
   top: 0;
   z-index: 30;
+  flex-wrap: wrap;
   border-bottom: 1px solid rgba(21, 58, 50, 0.08);
   background: rgba(246, 247, 243, 0.96);
   backdrop-filter: blur(0.75rem);
+}
+
+.offline-notice {
+  flex: 0 0 100%;
+  padding: .25rem .75rem;
+  background: #fff3cd;
+  color: #664d03;
+  text-align: center;
+  font-size: .7rem;
+  line-height: 1rem;
 }
 
 .header-app-icon {
