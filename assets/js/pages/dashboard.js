@@ -55,7 +55,7 @@ export async function mountDashboard(root, navigate) {
       let syncWarning = "";
       if (offlineMode) {
         progress = await getCachedMockProgress(profile.user.id);
-        syncWarning = "Offline mode: showing progress saved on this device.";
+        syncWarning = "Showing progress saved on this device.";
       } else {
         try {
           progress = await getMockProgress(profile.user.id, { refresh });
@@ -84,7 +84,7 @@ export async function mountDashboard(root, navigate) {
       const subjects = profile.subjects.map((subject) => {
         const total = subjectTotals[subject.slug];
         const score = total ? Math.round(total.score / total.total * 100) : null;
-        return `<li class="list-group-item d-flex justify-content-between gap-3"><span>${escapeHtml(subject.name)}</span><strong>${score === null ? "Not yet" : `${score}%`}</strong></li>`;
+        return `<li class="list-group-item d-flex justify-content-between gap-3"><span>${escapeHtml(subject.name)}</span><strong>${score === null ? "0%" : `${score}%`}</strong></li>`;
       }).join("");
       const scoredSubjects = profile.subjects.filter((subject) => subjectTotals[subject.slug])
         .sort((a, b) => subjectTotals[a.slug].score / subjectTotals[a.slug].total
@@ -108,9 +108,9 @@ export async function mountDashboard(root, navigate) {
       const active = expiry && expiry > new Date();
       const stats = [
         ["Mocks completed", String(results.length)],
-        ["Latest mock", latest ? `${Math.round(latest.score / latest.total * 100)}%` : "Not yet"],
-        ["Average score", average === null ? "Not yet" : `${average}%`],
-        ["Best score", best === null ? "Not yet" : `${best}%`]
+        ["Latest mock", latest ? `${Math.round(latest.score / latest.total * 100)}%` : "0%"],
+        ["Average score", average === null ? "0%" : `${average}%`],
+        ["Best score", best === null ? "0%" : `${best}%`]
       ];
       content.innerHTML = `
         <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4">
@@ -118,7 +118,9 @@ export async function mountDashboard(root, navigate) {
             <h1 class="h2 fw-bold">Welcome back, ${escapeHtml(profile.user.name)}</h1>
             <p class="text-secondary mb-0">Every step brings you closer to your goal.</p></div>
         </div>
-        ${syncWarning ? `<div class="alert ${offlineMode ? "alert-info" : "alert-warning"}" role="status">${offlineMode ? escapeHtml(syncWarning) : `Showing saved progress. Sync failed: ${escapeHtml(syncWarning)} Use Refresh progress in the quick access menu to retry.`}</div>` : ""}
+        ${syncWarning ? (offlineMode
+          ? `<p class="small text-secondary">${escapeHtml(syncWarning)}</p>`
+          : `<div class="alert alert-warning" role="status">Showing saved progress. Sync failed: ${escapeHtml(syncWarning)} Use Refresh progress in the quick access menu to retry.</div>`) : ""}
         <div class="home-welcome card border-0 shadow-sm mb-4">
           <div class="card-body p-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
             <div><h2 class="h4 fw-bold">Ready for your next session?</h2><p class="mb-0">Keep learning and put your knowledge to the test.</p></div>

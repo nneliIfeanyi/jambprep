@@ -127,7 +127,7 @@ export function mountInstallBanner(header, route) {
       <button class="btn-close install-banner-close" type="button" data-dismiss aria-label="Dismiss"></button>
     </div>
   `;
-  header.after(banner);
+  header.before(banner);
 
   const update = () => {
     banner.hidden = !canPromptPwaInstall() || isInstalledPwa() || bannerDismissed();

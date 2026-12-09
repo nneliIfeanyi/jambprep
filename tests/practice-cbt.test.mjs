@@ -6,7 +6,7 @@ import vm from "node:vm";
 const source = await readFile(new URL("../assets/js/pages/practiceCbt.js", import.meta.url), "utf8");
 const stylesheet = await readFile(new URL("../assets/css/app.css", import.meta.url), "utf8");
 
-async function setup({ activeExam = null, failure = false, requestGate = null, examGate = null, catalog = {
+async function setup({ activeExam = null, failure = false, requestGate = null, examGate = null, createExamGate = null, catalog = {
   documents: [{ id: 1, name: "Biology" }, { id: 4, name: "Physics" }],
   topics: [
     { id: 2, document_id: 1, section: "Life", title: "Cells" },
@@ -30,7 +30,7 @@ async function setup({ activeExam = null, failure = false, requestGate = null, e
   const controls = {
     "#cbt-subject": element(), "#cbt-topic": element(), "#cbt-subtopic": element(),
     "#cbt-count": element("20"), "#cbt-duration": element("30"),
-    "#cbt-status": element(), "#cbt-retry-subtopics": element(), "#cbt-generation-status": element()
+    "#cbt-status": element(), "#cbt-retry-subtopics": element()
   };
   const submit = element();
   const searchableControls = [];
@@ -85,9 +85,12 @@ async function setup({ activeExam = null, failure = false, requestGate = null, e
     "../dom.js": { escapeHtml: String, showToast: (message) => calls.push(["toast", message]) },
     "../questionCache.js": {
       getActiveExam: async () => { if (examGate) await examGate; return activeExam; },
-      createActiveExam: async (exam) => calls.push(["create", exam])
+      createActiveExam: async (exam) => {
+        calls.push(["create", exam]);
+        if (createExamGate) await createExamGate;
+      }
     },
-    "../generationProgress.js": { startGenerationProgress: () => {
+    "../generationProgress.js": { startGenerationModal: () => {
       calls.push(["progress-start"]);
       return () => calls.push(["progress-stop"]);
     } }
@@ -218,4 +221,17 @@ test("does not start a request or timer after leaving during the exam check", as
   resolve();
   await request;
   assert(!calls.some(([type]) => type === "progress-start" || type === "request"));
+});
+
+test("does not navigate after leaving while a generated exam is being saved", async () => {
+  let resolve;
+  const createExamGate = new Promise((done) => { resolve = done; });
+  const { calls, form, dispose } = await setup({ createExamGate });
+  const request = form.submit({ preventDefault() {} });
+  await new Promise((done) => setImmediate(done));
+  assert(calls.some(([type]) => type === "create"));
+  dispose();
+  resolve();
+  await request;
+  assert(!calls.some(([type]) => type === "navigate"));
 });

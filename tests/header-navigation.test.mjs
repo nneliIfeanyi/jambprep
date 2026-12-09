@@ -47,3 +47,7 @@ test("authenticated navigation and landing actions remain available", () => {
   assert.equal(student.menu.hidden, false);
   assert.equal(student.landingActions.innerHTML, "landing actions");
 });
+
+test("student quick access retains its accessible label and uses a hamburger icon", () => {
+  assert.match(source, /id="student-menu-trigger"[^>]*aria-label="Open quick access menu"[^>]*>[\s\S]*?<path d="M4 6h16M4 12h16M4 18h16"/);
+});

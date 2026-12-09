@@ -31,7 +31,7 @@ export async function mountMock(root, navigate) {
     }
   }
   if (!profile?.user) {
-    root.innerHTML = `<section class="container py-5"><div class="alert alert-info" role="status">
+    root.innerHTML = `<section class="container py-5"><div role="status">
       <h1 class="h4">Mock access needs an online sign-in first</h1>
       <p class="mb-0">Reconnect and open this app while signed in to save your account and prepare question packs for offline use.</p>
     </div></section>`;
@@ -43,9 +43,9 @@ export async function mountMock(root, navigate) {
   const active = hasActiveAccess(profile.user.accessExpiresAt);
   const demoEligible = profile.user.accessExpiresAt === null;
   root.innerHTML = `<section class="container py-5"><div class="card border-0 shadow-sm"><div class="card-body p-4 p-md-5">
-    ${offlineMode ? '<div class="alert alert-info" role="status"><strong>Offline mode.</strong> Mocks run without a server only after their questions have been prepared and saved on this device.</div>' : ""}
     <p class="eyebrow">Mock exams</p><h1 class="h2 fw-bold">Simulate the real exam</h1>
     <p class="text-secondary">Prepare your four subjects and take a two-hour timed mock.</p>
+    ${offlineMode ? '<p class="small text-secondary">Offline mocks must first be prepared and saved on this device.</p>' : ""}
     ${active ? '<a class="btn btn-primary" href="#/mock/prepare">Prepare a mock</a>' : '<p>Activate your subscription to prepare a full mock.</p><a class="btn btn-primary" href="#/account?tab=subscription">Manage subscription</a>'}
     ${demoEligible && !offlineMode ? '<a class="btn btn-outline-success ms-sm-2 mt-2 mt-sm-0" href="#/mock/demo">Try a 7-question demo</a>' : ""}
   </div></div>

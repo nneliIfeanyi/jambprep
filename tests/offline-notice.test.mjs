@@ -29,3 +29,16 @@ test("the shared notice is inside the sticky header and listens for connectivity
   assert.match(source, /window\.addEventListener\("online", updateOfflineNotice\)/);
   assert.match(source, /window\.addEventListener\("offline", updateOfflineNotice\)/);
 });
+
+test("offline page guidance does not add another generic alert box", async () => {
+  const [account, dashboard, mock] = await Promise.all([
+    readFile(new URL("../assets/js/pages/account.js", import.meta.url), "utf8"),
+    readFile(new URL("../assets/js/pages/dashboard.js", import.meta.url), "utf8"),
+    readFile(new URL("../assets/js/pages/mock.js", import.meta.url), "utf8")
+  ]);
+  assert.doesNotMatch(account, /alert alert-info/);
+  assert.doesNotMatch(mock, /alert alert-info/);
+  assert.doesNotMatch(dashboard, /alert-info/);
+  assert.match(dashboard, /alert alert-warning[\s\S]*Sync failed/);
+  assert.match(mock, /Offline mocks must first be prepared/);
+});

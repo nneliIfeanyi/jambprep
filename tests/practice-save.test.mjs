@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../assets/js/pages/practice.js", import.meta.url), "utf8");
 
-async function setup({ lessonId = "", initialSaved = {}, storageFails = false, slides = null, sections = null, history = [], explanationFails = false } = {}) {
+async function setup({ lessonId = "", initialSaved = {}, storageFails = false, slides = null, sections = null, history = [], explanationFails = false, lessonGate = null, lessonFails = false } = {}) {
   const calls = [];
   const downloads = [];
   const saved = { slides: [...(initialSaved.slides ?? [])], audio: [...(initialSaved.audio ?? [])] };
@@ -14,7 +14,7 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
       value: "1", hidden: false, disabled: false, textContent: "", innerHTML: "",
       addEventListener(type, handler) { this[type] = handler; },
       setAttribute() {}, replaceChildren() { this.children = []; }, append(...children) { this.children ??= []; this.children.push(...children); },
-      scrollIntoView() {}, focus() {}, setCustomValidity() {}, reportValidity() {},
+      scrollIntoView() {}, focus() {}, pause() {}, setCustomValidity() {}, reportValidity() {},
       querySelector() { return element(); }, querySelectorAll() { return []; }
     };
   }
@@ -25,6 +25,10 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
     querySelector(selector) {
       if (!elements.has(selector)) elements.set(selector, element());
       const result = elements.get(selector);
+      if (selector === "#lesson-screen" && !result.initialized) {
+        result.hidden = true;
+        result.initialized = true;
+      }
       if (selector === "#lesson-continuous" && !result.sectionButtons) {
         result.sectionButtons = [];
         result.sectionForms = [];
@@ -39,11 +43,10 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
               const input = element();
               const submit = element();
               const status = element();
-              const progress = element();
               return {
                 ...element(), hidden: true, dataset: { sectionForm: sectionIndex }, input, submitButton: submit, status,
                 querySelector(selector) {
-                  return { textarea: input, "[data-section-submit]": submit, "[data-section-status]": status, "[data-section-progress]": progress }[selector];
+                  return { textarea: input, "[data-section-submit]": submit, "[data-section-status]": status }[selector];
                 }
               };
             });
@@ -77,7 +80,11 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
     document: { createElement: () => ({ ...element(), style: {}, click() { downloads[downloads.length - 1].filename = this.download; } }) },
     navigator: { onLine: true },
     crypto: { randomUUID: () => "11111111-1111-4111-8111-111111111111" },
-    window: { location: { hash: lessonId ? `#/practice?lesson=${lessonId}` : "#/practice" }, setTimeout: (callback) => callback() },
+    window: {
+      location: { hash: lessonId ? `#/practice?lesson=${lessonId}` : "#/practice" },
+      history: { replaceState(_state, _title, hash) { context.window.location.hash = hash; } },
+      setTimeout: (callback) => callback()
+    },
     console
   });
   const mocks = {
@@ -95,6 +102,8 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
       },
       apiRequest: async (path, options) => {
         calls.push([path, options.body]);
+        if (path === "/api/tutor/lessons" && lessonGate) await lessonGate;
+        if (path === "/api/tutor/lessons" && lessonFails) throw vm.runInContext('new Error("Lesson failed")', context);
         if (path === "/api/tutor/explanations" && explanationFails) throw vm.runInContext('new Error("Request failed")', context);
         return path === "/api/tutor/explanations"
           ? { explanation: { id: 1, slideIndex: options.body.slideIndex, mode: options.body.mode, question: options.body.question, explanation: "Answer" } }
@@ -102,7 +111,11 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
       }
     },
     "../dom.js": { escapeHtml: (value) => String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]), icon: () => "", showToast: (message, type) => calls.push([message, type]) },
-    "../generationProgress.js": { startGenerationProgress: () => () => {} },
+    "../generationProgress.js": { startGenerationModal: () => {
+      calls.push(["modal-open"]);
+      let stopped = false;
+      return () => { if (!stopped) { stopped = true; calls.push(["modal-close"]); } };
+    } },
     "../questionCache.js": { saveLessonAudio: async () => {} },
     "../savedItems.js": {
       getSavedItems: (kind) => {
@@ -128,15 +141,58 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
     for (const [name, value] of Object.entries(mocks[specifier])) this.setExport(name, value);
   }, { context }));
   await module.evaluate();
-  await module.namespace.mountPractice(root, () => {});
-  return { root, elements, saved, calls, downloads };
+  const dispose = await module.namespace.mountPractice(root, () => {});
+  return { root, elements, saved, calls, downloads, context, dispose };
 }
 
-test("lesson section starts collapsed but opens when following a saved lesson link", async () => {
+test("saved lesson links open the separate lesson view and back returns to practice", async () => {
   const normal = await setup();
   assert.match(normal.root.innerHTML, /<details class="[^"]*practice-section" id="lesson-section">/);
+  assert.match(normal.root.innerHTML, /id="practice-loading"[^>]*aria-label="Loading practice"[\s\S]*?<img/);
+  assert.doesNotMatch(normal.root.innerHTML, /Loading practice and AI tutor/);
   const linked = await setup({ lessonId: "8" });
+  assert.equal(linked.elements.get("#practice-main").hidden, true);
+  assert.equal(linked.elements.get("#lesson-screen").hidden, false);
   assert.equal(linked.elements.get("#lesson-section").open, true);
+  linked.elements.get("#back-to-practice").click();
+  assert.equal(linked.elements.get("#practice-main").hidden, false);
+  assert.equal(linked.elements.get("#lesson-screen").hidden, true);
+  assert.equal(linked.context.window.location.hash, "#/practice");
+});
+
+test("lesson generation keeps the modal open until the separate view is ready", async () => {
+  let resolve;
+  const lessonGate = new Promise((done) => { resolve = done; });
+  const { elements, calls, context } = await setup({ lessonGate });
+  const request = elements.get("#lesson-form").submit({ preventDefault() {} });
+  assert(calls.some(([type]) => type === "modal-open"));
+  assert(!calls.some(([type]) => type === "modal-close"));
+  assert.equal(elements.get("#lesson-screen").hidden, true);
+  resolve();
+  await request;
+  assert(calls.some(([type]) => type === "modal-close"));
+  assert.equal(elements.get("#practice-main").hidden, true);
+  assert.equal(elements.get("#lesson-screen").hidden, false);
+  assert.equal(context.window.location.hash, "#/practice?lesson=8");
+});
+
+test("failed or abandoned lesson generation closes the modal without opening a lesson", async () => {
+  const failed = await setup({ lessonFails: true });
+  await failed.elements.get("#lesson-form").submit({ preventDefault() {} });
+  assert(failed.calls.some(([type]) => type === "modal-close"));
+  assert(failed.calls.some(([message]) => message === "Lesson failed"));
+  assert.equal(failed.elements.get("#lesson-screen").hidden, true);
+
+  let resolve;
+  const lessonGate = new Promise((done) => { resolve = done; });
+  const abandoned = await setup({ lessonGate });
+  const request = abandoned.elements.get("#lesson-form").submit({ preventDefault() {} });
+  abandoned.dispose();
+  assert(abandoned.calls.some(([type]) => type === "modal-close"));
+  resolve();
+  await request;
+  assert.equal(abandoned.elements.get("#lesson-screen").hidden, true);
+  assert.equal(abandoned.context.window.location.hash, "#/practice");
 });
 
 test("lesson tier selection is sent with the request", async () => {
@@ -169,7 +225,7 @@ test("saving slides and audio keeps offline copies and never removes them from p
   assert.equal(saved.audio.length, 1);
   await audioButton.click({ currentTarget: audioButton });
   assert.equal(saved.audio.length, 1);
-  assert.deepEqual(calls, [
+  assert.deepEqual(calls.filter(([type]) => type !== "modal-open" && type !== "modal-close"), [
     ["Slides saved on this device.", "success"],
     ["Voiceover saved on this device.", "success"],
     ["Voiceover saved on this device.", "success"]

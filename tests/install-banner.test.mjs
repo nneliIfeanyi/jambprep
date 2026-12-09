@@ -38,7 +38,7 @@ async function setup({ previouslyDismissed = false, standalone = false } = {}) {
   const module = new vm.SourceTextModule(source, { context: vm.createContext({ window, document, navigator: {}, localStorage, Event, console }) });
   await module.link(() => {});
   await module.evaluate();
-  const header = { after(banner) { this.banner = banner; } };
+  const header = { before(banner) { this.banner = banner; } };
   const mount = (route) => { module.namespace.mountInstallBanner(header, route); return header.banner; };
   const offer = (outcome = "dismissed") => window.dispatchEvent({
     type: "beforeinstallprompt",

@@ -2,9 +2,9 @@ import { ApiError, apiGet, apiRequest } from "../api.js";
 import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, showToast } from "../dom.js";
 import { createActiveExam, getActiveExam } from "../questionCache.js";
-import { startGenerationProgress } from "../generationProgress.js";
+import { startGenerationModal } from "../generationProgress.js";
 
-export function mountPracticeCbt(root, catalog, navigate, createSearchableChoices) {
+export function mountPracticeCbt(root, catalog, navigate, createSearchableChoices, generationDialog) {
   root.innerHTML = `
     <details class="card border-0 shadow-sm mb-4 practice-section">
       <summary class="practice-section-toggle"><span class="h5 fw-bold mb-0">CBT Practise</span></summary>
@@ -22,7 +22,6 @@ export function mountPracticeCbt(root, catalog, navigate, createSearchableChoice
         <button class="btn btn-link mt-3" id="cbt-retry-subtopics" type="button" hidden>Retry loading subtopics</button>
         <p class="small text-secondary mt-2 mb-0">The timer starts after generation. You can leave and resume, but the timer keeps running.</p>
         <p id="cbt-status" class="small text-secondary mt-2 mb-0" role="status" aria-live="polite"></p>
-        <div id="cbt-generation-status" class="ai-generation-status mt-2" role="status" hidden></div>
       </form>
     </div></details>`;
   const form = root.querySelector("#cbt-form");
@@ -32,7 +31,6 @@ export function mountPracticeCbt(root, catalog, navigate, createSearchableChoice
   const count = root.querySelector("#cbt-count");
   const duration = root.querySelector("#cbt-duration");
   const status = root.querySelector("#cbt-status");
-  const progress = root.querySelector("#cbt-generation-status");
   const submit = form.querySelector('button[type="submit"]');
   const retrySubtopics = root.querySelector("#cbt-retry-subtopics");
   subject.innerHTML = catalog.documents.length
@@ -150,7 +148,7 @@ export function mountPracticeCbt(root, catalog, navigate, createSearchableChoice
         return;
       }
       pendingRequest ??= crypto.randomUUID();
-      stopProgress = startGenerationProgress(progress, "Generating your questions. Please keep this page open; this may take a few minutes.", 60 + questionCount * 2);
+      stopProgress = startGenerationModal(generationDialog, "Generating your questions. Please keep this page open; this may take a few minutes.", 60 + questionCount * 2);
       const response = await apiRequest("/api/tutor/practice", {
         method: "POST",
         body: { topicId: Number(topic.value), subtopicId: subtopic.value ? Number(subtopic.value) : null, questionCount, requestId: pendingRequest }
@@ -160,6 +158,7 @@ export function mountPracticeCbt(root, catalog, navigate, createSearchableChoice
         throw new Error("The generated practice set has an invalid question count.");
       }
       await createActiveExam({ mode: "practice", questions: response.questions, durationMinutes });
+      if (!mounted) return;
       pendingRequest = null;
       window.GOODSCORES_EXAM_LOCKED = true;
       navigate("/mock/exam");

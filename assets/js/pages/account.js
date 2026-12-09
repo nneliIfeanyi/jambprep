@@ -39,7 +39,7 @@ function renderOfflineAccount(root, profile) {
   if (!user || !user.name || !user.email) {
     loading.hidden = true;
     content.hidden = false;
-    content.innerHTML = `<div class="alert alert-info" role="status">
+    content.innerHTML = `<div role="status">
       <h1 class="h4">Account details unavailable offline</h1>
       <p class="mb-0">Connect to the internet once to save your account details on this device. Your saved mocks and study content remain available from their navigation pages.</p>
     </div>`;
@@ -53,10 +53,10 @@ function renderOfflineAccount(root, profile) {
   loading.hidden = true;
   content.hidden = false;
   content.innerHTML = `
-    <div class="alert alert-info" role="status">
-      <strong>You are offline.</strong> Showing account details last saved ${escapeHtml(savedAt)}.
+    <p class="small text-secondary">
+      Account details last saved ${escapeHtml(savedAt)}.
       Changes, payments, device management and support submissions need an internet connection.
-    </div>
+    </p>
     <h1 class="h2 fw-bold">Account</h1>
     <section class="card border-0 shadow-sm mb-3"><div class="card-body p-4">
       <h2 class="h5 fw-bold">Profile</h2>

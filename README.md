@@ -194,7 +194,8 @@ saved lessons, saved audio, and bookmarked questions. Save lessons or
 download its generated voiceover from the lesson viewer; bookmark questions
 while reviewing a mock result. Saved lessons, audio, and bookmarks are stored
 on the current device and do not sync between devices. The menu also provides
-progress refresh and a device-local light/dark theme preference.
+progress refresh and a device-local light/dark theme preference. Generated
+lessons open in a separate viewer; use Back to practise to return to the form.
 
 PowerPoint export uses a local PptxGenJS bundle. After installing dependencies
 with `npm install`, rebuild it with `npm run build:pptx`. It does not need an
@@ -266,8 +267,10 @@ Increment `CACHE_NAME` in `sw.js` with each frontend deployment. Clients running
 an older version without this update handler may need one normal navigation or
 app restart before automatic updates take effect.
 
-AI generation displays elapsed time and a time-based estimated percentage. This
-is not actual provider progress and stays below 100% while the request is pending.
+AI generation displays a modal with elapsed time and a time-based estimated
+percentage. This is not actual provider progress and stays below 100% while the
+request is pending. Leaving practise does not cancel the request, and credits
+may still be charged.
 
 Current API routes include:
 
@@ -503,7 +506,7 @@ calculator. Full mocks show an English-first subject selector and a separate
 question map for each subject; students can switch subjects in any order.
 The map shows the actual number available if some questions are missing.
 Mock and demo exams can be taken in the browser or installed PWA.
-The install banner can reappear when the dashboard or Mock page loads after it
+The compact install banner appears above the header and can reappear when the dashboard or Mock page loads after it
 is dismissed, provided the browser offers installation again. Cancelling the
 browser's own install dialog consumes that offer; the browser decides whether
 and when to offer another one. The banner is not shown during an exam.

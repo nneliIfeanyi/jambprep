@@ -15,11 +15,34 @@ export function startGenerationProgress(element, message, estimatedSeconds) {
     const remainder = String(seconds % 60).padStart(2, "0");
     metrics.textContent = `Estimated progress: ${percent}% · Elapsed: ${minutes}:${remainder}`;
   }
+
   element.hidden = false;
   update();
   const timer = setInterval(update, 1000);
   return () => {
     clearInterval(timer);
     element.hidden = true;
+  };
+}
+
+export function startGenerationModal(dialog, message, estimatedSeconds) {
+  const preventCancel = (event) => event.preventDefault();
+  dialog.addEventListener("cancel", preventCancel);
+  let stopProgress;
+  try {
+    dialog.showModal();
+    stopProgress = startGenerationProgress(dialog.querySelector("[data-generation-status]"), message, estimatedSeconds);
+  } catch (error) {
+    dialog.removeEventListener("cancel", preventCancel);
+    if (dialog.open) dialog.close();
+    throw error;
+  }
+  let stopped = false;
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    stopProgress();
+    dialog.removeEventListener("cancel", preventCancel);
+    if (dialog.open) dialog.close();
   };
 }

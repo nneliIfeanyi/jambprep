@@ -357,7 +357,7 @@ function renderShell(route) {
           <nav class="ms-auto d-flex align-items-center gap-2" id="header-auth-navigation" aria-label="Main navigation">
           </nav>
           ${studentShell || route === "/agent" ? `<button class="student-menu-trigger" id="app-notification-trigger" type="button" aria-label="Open notifications" aria-haspopup="dialog" aria-controls="app-notification-dialog" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path></svg></button>` : ""}
-          ${studentShell ? `<button class="student-menu-trigger" id="student-menu-trigger" type="button" aria-label="Open quick access menu" aria-haspopup="dialog" aria-controls="student-menu" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg></button>` : ""}
+          ${studentShell ? `<button class="student-menu-trigger" id="student-menu-trigger" type="button" aria-label="Open quick access menu" aria-haspopup="dialog" aria-controls="student-menu" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>` : ""}
         </div>
         <div class="offline-notice" id="offline-notice" role="status" aria-live="polite" hidden>Offline mode. Some features require an internet connection.</div>
       </header>

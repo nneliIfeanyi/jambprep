@@ -3,7 +3,7 @@ import { setButtonLoading } from "../buttonLoading.js";
 import { escapeHtml, icon, showToast } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
 import { saveLessonAudio } from "../questionCache.js";
-import { startGenerationProgress } from "../generationProgress.js";
+import { startGenerationModal } from "../generationProgress.js";
 import Choices from "../vendor/choices.js";
 import { mountPracticeCbt } from "./practiceCbt.js";
 
@@ -97,7 +97,6 @@ function drawSlide(canvas, slide, number, total) {
 function showPracticeOffline(root) {
   root.innerHTML = `<section class="container py-4 py-lg-5">
     <div class="card border-0 shadow-sm"><div class="card-body p-4 p-md-5">
-      <p class="eyebrow">Offline mode</p>
       <h1 class="h2 fw-bold">Practice needs an internet connection</h1>
       <p class="text-secondary">AI lessons, new voice generation and subject practice are online features. Your saved study materials are still available on this device.</p>
       <div class="d-flex flex-wrap gap-2">
@@ -118,8 +117,11 @@ export async function mountPractice(root, navigate) {
   }
   root.innerHTML = `
     <section class="container py-4 py-lg-5">
-      <div id="practice-loading" role="status">Loading practice and AI tutor…</div>
+      <div id="practice-loading" class="practice-loading" role="status" aria-label="Loading practice">
+        <img src="./assets/icons/app.svg" alt="" width="64" height="64">
+      </div>
       <div id="practice-content" hidden>
+        <div id="practice-main">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
           <div><h1 class="h2 fw-bold">Practice and AI tutor</h1>
             <p class="text-secondary mb-2">Take a subject CBT or choose a syllabus topic to create a lesson.</p>
@@ -134,7 +136,7 @@ export async function mountPractice(root, navigate) {
         <summary class="practice-section-toggle"><span class="h5 fw-bold mb-0">Create a lesson</span></summary>
         <div class="card-body px-2 px-sm-4 pb-3 pb-sm-4 pt-0">
         <div class="row g-3">
-          <div class="col-lg-4">
+          <div class="col-lg-6">
             <section class="card border-0 shadow-sm mb-3 practice-lesson-card"><div class="card-body p-0 p-sm-4">
               <form id="lesson-form">
                 <label class="form-label" id="subject-label" for="practice-subject">Subject</label><select class="form-select" id="practice-subject" required></select>
@@ -147,15 +149,17 @@ export async function mountPractice(root, navigate) {
                 <p class="small text-secondary mt-2">Standard covers the essentials; comprehensive adds more depth, examples and exam pitfalls.</p>
                 <button class="btn btn-primary w-100" type="submit">Generate lesson · 25 credits</button>
               </form>
-              <div id="lesson-generation-status" class="ai-generation-status mt-3" role="status" hidden></div>
               <p class="small text-secondary mt-3 mb-0">AI can make mistakes; check facts against your syllabus and textbooks.</p>
             </div></section>
           </div>
-          <div class="col-lg-8">
-            <section class="card border-0 shadow-sm practice-lesson-card"><div class="card-body p-0 p-sm-4">
-              <div id="lesson-empty" class="text-secondary">Your lesson will appear here.</div>
+        </div>
+        </div></details>
+        </div>
+        <section id="lesson-screen" hidden>
+          <button class="btn btn-link px-0 mb-3" id="back-to-practice" type="button">${icon("arrow-left")} Back to practise</button>
+          <section class="card border-0 shadow-sm"><div class="card-body p-3 p-sm-4 p-md-5">
               <div id="lesson-view" hidden>
-                <h2 class="h5 fw-bold mb-3" id="lesson-title"></h2>
+                <h1 class="h4 fw-bold mb-3" id="lesson-title" tabindex="-1"></h1>
                 <div id="lesson-continuous" hidden></div>
                 <div id="slide-presentation">
                 <canvas id="lesson-slide" class="practice-slide" role="img"></canvas>
@@ -182,7 +186,6 @@ export async function mountPractice(root, navigate) {
                   </form>
                   </div>
                   <p id="clarification-status" class="small text-secondary mt-2 mb-0" role="status"></p>
-                  <div id="clarification-generation-status" class="ai-generation-status mt-2" role="status" hidden></div>
                   <button class="btn btn-link btn-sm px-0" id="retry-explanations" type="button" hidden>Retry loading explanations</button>
                   <div id="clarification-results" aria-live="polite"></div>
                 </section>
@@ -193,22 +196,31 @@ export async function mountPractice(root, navigate) {
                   <button class="btn btn-outline-success" id="generate-voice" type="button">Generate voiceover · 45 credits</button>
                   <button class="btn btn-outline-secondary" id="save-audio" type="button" hidden>Save audio</button>
                 </div>
-                <div id="voice-generation-status" class="ai-generation-status mt-3" role="status" hidden></div>
                 <div id="voice-player" class="mt-3" hidden>
                   <p class="small text-secondary mb-2">This voice is AI-generated.</p>
                   <audio controls preload="none" class="w-100"></audio>
                   <a class="btn btn-outline-secondary btn-sm mt-2">Download voiceover</a>
                 </div>
               </div>
-            </div></section>
-          </div>
-        </div>
-        </div></details>
+          </div></section>
+        </section>
       </div>
+      <dialog class="generation-dialog" id="generation-dialog" aria-labelledby="generation-dialog-title">
+        <div class="generation-dialog-content">
+          <p class="eyebrow mb-2">AI tutor</p>
+          <h2 class="h4 fw-bold" id="generation-dialog-title" tabindex="-1" autofocus>Preparing your content</h2>
+          <div class="ai-generation-status mt-3" data-generation-status role="status" aria-live="polite" hidden></div>
+          <p class="small text-secondary mt-4 mb-2">Leaving will not cancel the request; credits may still be charged.</p>
+          <a class="btn btn-outline-secondary btn-sm" href="#/dashboard">Leave practise</a>
+        </div>
+      </dialog>
     </section>`;
 
   const content = root.querySelector("#practice-content");
   const loading = root.querySelector("#practice-loading");
+  const practiceMain = root.querySelector("#practice-main");
+  const lessonScreen = root.querySelector("#lesson-screen");
+  const generationDialog = root.querySelector("#generation-dialog");
   const subject = root.querySelector("#practice-subject");
   const topic = root.querySelector("#practice-topic");
   const tier = root.querySelector("#lesson-tier");
@@ -220,15 +232,12 @@ export async function mountPractice(root, navigate) {
   const prev = root.querySelector("#slide-prev");
   const next = root.querySelector("#slide-next");
   const voice = root.querySelector("#generate-voice");
-  const lessonStatus = root.querySelector("#lesson-generation-status");
-  const voiceStatus = root.querySelector("#voice-generation-status");
   const player = root.querySelector("#voice-player");
   const expand = root.querySelector("#expand-slide");
   const clarificationForm = root.querySelector("#clarification-form");
   const clarificationQuestion = root.querySelector("#clarification-question");
   const ask = root.querySelector("#ask-clarification");
   const clarificationStatus = root.querySelector("#clarification-status");
-  const clarificationProgress = root.querySelector("#clarification-generation-status");
   const clarificationResults = root.querySelector("#clarification-results");
   const retryExplanations = root.querySelector("#retry-explanations");
   let catalog;
@@ -336,7 +345,6 @@ export async function mountPractice(root, navigate) {
             <textarea class="form-control" id="section-question-${sectionIndex}" rows="2" maxlength="600" required></textarea>
             <button class="btn btn-outline-success btn-sm mt-2" type="submit" data-section-submit disabled>Ask AI · 25 credits</button>
             <p class="small text-secondary mt-2 mb-0" data-section-status role="status"></p>
-            <div class="ai-generation-status mt-2" data-section-progress role="status" hidden></div>
           </form>
           <div data-section-results="${sectionIndex}" aria-live="polite"></div>
         </section>`).join("");
@@ -364,7 +372,6 @@ export async function mountPractice(root, navigate) {
             button: sectionForm.querySelector("[data-section-submit]"),
             input,
             status: sectionForm.querySelector("[data-section-status]"),
-            progress: sectionForm.querySelector("[data-section-progress]"),
             results: continuousView.querySelector(`[data-section-results="${partIndex}"]`)
           });
         });
@@ -459,7 +466,8 @@ export async function mountPractice(root, navigate) {
     clarificationQuestion.value = "";
     pendingVoice = null;
     root.querySelector("#lesson-title").textContent = lesson.title;
-    root.querySelector("#lesson-empty").hidden = true;
+    practiceMain.hidden = true;
+    lessonScreen.hidden = false;
     lessonView.hidden = false;
     const continuous = lesson.format === "continuous";
     continuousView.hidden = !continuous;
@@ -515,13 +523,12 @@ export async function mountPractice(root, navigate) {
     explanationBusy = true;
     const button = controls?.button ?? (mode === "expand" ? expand : ask);
     const status = controls?.status ?? clarificationStatus;
-    const progress = controls?.progress ?? clarificationProgress;
     setButtonLoading(button, true);
     status.textContent = "";
-    stopClarificationProgress = startGenerationProgress(progress, "Creating your explanation…", 30);
     updateExplanationControls();
     let completed = false;
     try {
+      stopClarificationProgress = startGenerationModal(generationDialog, "Creating your explanation. Please keep this page open; this may take a few minutes.", 30);
       const data = await apiRequest("/api/tutor/explanations", {
         method: "POST",
         body: {
@@ -530,6 +537,7 @@ export async function mountPractice(root, navigate) {
           requestId: pendingExplanations.get(key)
         }
       });
+      if (!mounted) return;
       if (!data.explanation || typeof data.explanation.explanation !== "string") {
         throw new Error("The server returned an invalid explanation.");
       }
@@ -544,12 +552,13 @@ export async function mountPractice(root, navigate) {
       completed = true;
       await refreshCredits();
     } catch (error) {
+      if (!mounted) return;
       status.textContent = completed
         ? "Explanation ready, but the credit balance could not be refreshed."
         : "Could not complete the request. Retry the same request to check its result.";
       report(error);
     } finally {
-      stopClarificationProgress();
+      stopClarificationProgress?.();
       stopClarificationProgress = null;
       explanationBusy = false;
       setButtonLoading(button, false);
@@ -575,7 +584,7 @@ export async function mountPractice(root, navigate) {
       noResultsText: "No matches found"
     };
     const createSearchableChoices = (select, options) => new Choices(select, { ...choicesOptions, ...options });
-    disposeCbt = mountPracticeCbt(root.querySelector("#practice-cbt"), catalog, navigate, createSearchableChoices);
+    disposeCbt = mountPracticeCbt(root.querySelector("#practice-cbt"), catalog, navigate, createSearchableChoices, generationDialog);
     subject.innerHTML = catalog.documents.length
       ? catalog.documents.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)}</option>`).join("")
       : '<option value="">No subjects available</option>';
@@ -598,12 +607,14 @@ export async function mountPractice(root, navigate) {
       updateExplanationControls();
       setButtonLoading(button, true);
       button.textContent = "Generating lesson…";
-      stopLessonProgress = startGenerationProgress(lessonStatus, "Creating your lesson. Please keep this page open.", 60);
       try {
+        stopLessonProgress = startGenerationModal(generationDialog, "Creating your lesson. Please keep this page open; this may take a few minutes.", 60);
         pendingLesson ??= crypto.randomUUID();
         const data = await apiRequest("/api/tutor/lessons", { method: "POST", body: { topicId: Number(topic.value), lessonTier: tier.value, requestId: pendingLesson } });
+        if (!mounted) return;
         pendingLesson = null;
         showLesson(data.lesson);
+        window.history.replaceState(null, "", `#/practice?lesson=${encodeURIComponent(data.lesson.id)}`);
         await refreshCredits();
       } catch (error) {
         report(error);
@@ -612,12 +623,21 @@ export async function mountPractice(root, navigate) {
         updateExplanationControls();
         setButtonLoading(button, false);
         button.textContent = `Generate lesson · ${tier.value === "comprehensive" ? 40 : 25} credits`;
-        stopLessonProgress();
+        stopLessonProgress?.();
         stopLessonProgress = null;
+        if (mounted && !lessonScreen.hidden) root.querySelector("#lesson-title").focus();
       }
     });
     prev.addEventListener("click", () => { index--; showSlide(); });
     next.addEventListener("click", () => { index++; showSlide(); });
+    root.querySelector("#back-to-practice").addEventListener("click", () => {
+      player.querySelector("audio").pause();
+      lessonScreen.hidden = true;
+      practiceMain.hidden = false;
+      window.history.replaceState(null, "", "#/practice");
+      root.querySelector("#lesson-section").open = true;
+      root.querySelector("#lesson-section").querySelector("summary").focus();
+    });
     retryExplanations.addEventListener("click", () => {
       if (!explanationsLoading) void loadExplanations(true);
     });
@@ -669,7 +689,7 @@ export async function mountPractice(root, navigate) {
           updateSaveButtons();
           showToast(`${kind === "slides" ? (selectedLesson.format === "continuous" ? "Lesson" : "Slides") : "Voiceover"} saved on this device.`, "success");
         } catch (error) {
-          report(error);
+          if (mounted) report(error);
         } finally {
           if (kind === "audio") {
             button.disabled = false;
@@ -712,20 +732,21 @@ export async function mountPractice(root, navigate) {
       updateExplanationControls();
       setButtonLoading(voice, true);
       voice.textContent = "Generating voiceover…";
-      stopVoiceProgress = startGenerationProgress(voiceStatus, "Creating your voiceover. Please keep this page open.", 60);
       try {
+        stopVoiceProgress = startGenerationModal(generationDialog, "Creating your voiceover. Please keep this page open; this may take a few minutes.", 60);
         pendingVoice ??= crypto.randomUUID();
         const data = await apiRequest("/api/tutor/voice", { method: "POST", body: { lessonId: lesson.id, requestId: pendingVoice } });
+        if (!mounted) return;
         showLesson(data.lesson);
         await refreshCredits();
       } catch (error) {
-        report(error);
+        if (mounted) report(error);
       } finally {
         voiceBusy = false;
         updateExplanationControls();
         setButtonLoading(voice, false);
         voice.textContent = "Generate voiceover · 45 credits";
-        stopVoiceProgress();
+        stopVoiceProgress?.();
         stopVoiceProgress = null;
       }
     });
@@ -738,12 +759,14 @@ export async function mountPractice(root, navigate) {
     }
     loading.hidden = true;
     content.hidden = false;
+    if (lessonId) root.querySelector("#lesson-title").focus();
   } catch (error) {
     if (error instanceof ApiError && error.status === 0) {
       showPracticeOffline(root);
       return;
     }
     loading.textContent = "Could not load practice. Refresh the page to try again.";
+    loading.removeAttribute("aria-label");
     report(error);
   }
   return () => {
