@@ -1,17 +1,21 @@
 import { apiGet, ApiError } from "../api.js";
 import { setButtonLoading } from "../buttonLoading.js";
-import { escapeHtml, formatQuestionText, questionImage, showToast, watchQuestionImages } from "../dom.js";
+import { escapeHtml, formatQuestionText, icon, questionImage, showToast, watchQuestionImages } from "../dom.js";
+import { backButton, goBack } from "../navigation.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
 import { getSavedLessonAudio } from "../questionCache.js";
 import { startPaystackCheckout } from "./payment.js";
 
-export async function mountSaved(root, kind) {
+export async function mountSaved(root, kind, navigate) {
   const labels = { slides: "Saved lessons", audio: "Saved audio", questions: "Bookmarked questions" };
   const description = kind === "slides"
     ? "Choose a syllabus topic to open and read its saved lesson."
     : "Saved on this device for your account.";
-  root.innerHTML = `<section class="container py-4 py-lg-5"><h1 class="h2 fw-bold">${labels[kind]}</h1>
-    <p class="text-secondary">${description}</p><div id="saved-content" role="status">Loading…</div></section>`;
+  root.innerHTML = `<section class="container py-4 py-lg-5">
+    ${backButton("Go back from saved items")}
+    <div class="study-page-heading"><p class="eyebrow mb-2">Your library</p><h1 class="h2 fw-bold">${labels[kind]}</h1>
+    <p class="text-secondary mb-0">${description}</p></div><div id="saved-content" role="status">Loading…</div></section>`;
+  root.querySelector("[data-page-back]").addEventListener("click", () => goBack("/dashboard", navigate));
   const content = root.querySelector("#saved-content");
   const audioUrls = new Set();
   let selectedLessonKey = null;
@@ -50,14 +54,16 @@ export async function mountSaved(root, kind) {
         }).sort((left, right) => left.topicTitle.localeCompare(right.topicTitle)
           || left.lessonTitle.localeCompare(right.lessonTitle));
         content.innerHTML = entries.length ? `
-          <div class="list-group">
+          <div class="study-list">
             ${entries.map(({ index, lessonTitle, topicTitle }) => `
-              <button type="button" class="list-group-item list-group-item-action text-start" data-open="${index}"
+              <button type="button" class="study-list-item" data-open="${index}"
                 aria-label="Open saved lesson for ${escapeHtml(topicTitle)}">
-                <span class="d-block fw-semibold">${escapeHtml(topicTitle)}</span>
-                ${lessonTitle !== topicTitle ? `<span class="small text-secondary">${escapeHtml(lessonTitle)}</span>` : ""}
+                <span class="study-item-icon">${icon("book-open")}</span>
+                <span class="study-item-content"><span class="d-block fw-semibold">${escapeHtml(topicTitle)}</span>
+                ${lessonTitle !== topicTitle ? `<span class="small text-secondary">${escapeHtml(lessonTitle)}</span>` : '<span class="small text-secondary">Saved for offline reading</span>'}</span>
+                <span class="study-item-action">Open ${icon("arrow-right")}</span>
               </button>`).join("")}
-          </div>` : '<p class="text-secondary">No lessons saved yet. Save a lesson while online to read it offline.</p>';
+          </div>` : `<div class="study-empty">${icon("book-open")}<p class="mb-1 fw-semibold">No saved lessons yet</p><p class="text-secondary mb-0">Save a lesson while online to read it offline.</p></div>`;
       } else {
         const item = items[selectedIndex];
         const slides = Array.isArray(item.slides) ? item.slides : [];
@@ -65,8 +71,8 @@ export async function mountSaved(root, kind) {
         const topicTitle = typeof item.topicTitle === "string" && item.topicTitle.trim()
           ? item.topicTitle
           : lessonTitle;
-        content.innerHTML = `<article class="card border-0 shadow-sm"><div class="card-body">
-          <button type="button" class="btn btn-link px-0 pt-0 mb-3" data-back>Back to saved lessons</button>
+        content.innerHTML = `<article class="card border-0 shadow-sm study-reader"><div class="card-body p-3 p-sm-4">
+          <button type="button" class="page-back mb-3" data-back>${icon("chevron-left")}<span>Saved lessons</span></button>
           <div class="d-flex justify-content-between align-items-start gap-3">
             <div>
               <h2 class="h5 fw-bold mb-1">${escapeHtml(topicTitle)}</h2>
@@ -98,14 +104,16 @@ export async function mountSaved(root, kind) {
       }
     } else {
       content.innerHTML = items.length ? items.map((item, index) => `
-        <article class="card border-0 shadow-sm mb-3"><div class="card-body">
+        <article class="card border-0 shadow-sm study-audio-card"><div class="card-body p-3 p-sm-4">
           <div class="d-flex justify-content-between align-items-center gap-3">
-            <h2 class="h6 fw-bold mb-0">${escapeHtml(item.title)}</h2>
+            <div class="d-flex align-items-center gap-3"><span class="study-item-icon">${icon("circle-play")}</span><div>
+              <p class="eyebrow mb-1">Voiceover</p><h2 class="h6 fw-bold mb-0">${escapeHtml(item.title)}</h2>
+            </div></div>
             <button type="button" class="btn btn-outline-secondary btn-sm" data-remove="${index}">Remove</button>
           </div>
           <audio class="w-100 mt-3" controls preload="metadata" data-saved-audio="${index}" aria-label="Saved voiceover: ${escapeHtml(item.title)}"></audio>
           <p class="small text-secondary mt-2 mb-0" data-audio-status="${index}" role="status">Loading saved voiceover…</p>
-        </div></article>`).join("") : '<p class="text-secondary">No voiceovers saved yet. Save a generated voiceover while online to listen offline.</p>';
+        </div></article>`).join("") : `<div class="study-empty">${icon("circle-play")}<p class="mb-1 fw-semibold">No saved voiceovers yet</p><p class="text-secondary mb-0">Save a generated voiceover while online to listen offline.</p></div>`;
       await Promise.all(items.map(async (item, index) => {
         const player = content.querySelector(`[data-saved-audio="${index}"]`);
         const status = content.querySelector(`[data-audio-status="${index}"]`);
@@ -158,10 +166,13 @@ export async function mountSaved(root, kind) {
 }
 
 export async function mountCredits(root, purchase, navigate) {
-  root.innerHTML = `<section class="container py-4 py-lg-5"><div class="card border-0 shadow-sm"><div class="card-body p-4">
-    <h1 class="h2 fw-bold">${purchase ? "Buy AI credits" : "AI credit activity"}</h1>
+  root.innerHTML = `<section class="container py-4 py-lg-5">
+    ${backButton("Go back from AI credits")}
+    <div class="study-page-heading"><p class="eyebrow mb-2">AI tutor</p><h1 class="h2 fw-bold">${purchase ? "Buy AI credits" : "AI credit activity"}</h1>
+    <p class="text-secondary mb-0">${purchase ? "Choose credits for your next study session." : "Track your balance and recent credit transactions."}</p></div>
     <div id="credits-content" role="status">${purchase ? "Loading credit packages…" : "Loading credit activity…"}</div>
-  </div></div></section>`;
+  </section>`;
+  root.querySelector("[data-page-back]").addEventListener("click", () => goBack("/dashboard", navigate));
   const content = root.querySelector("#credits-content");
   try {
     if (purchase) {
@@ -197,9 +208,21 @@ export async function mountCredits(root, purchase, navigate) {
     }
     const data = await apiGet("/api/tutor/credits");
     if (!Array.isArray(data.transactions)) throw new Error("Invalid credit activity.");
-    content.innerHTML = `<p>Balance: <strong>${escapeHtml(data.balance)} credits</strong></p>` + (data.transactions.length
-      ? `<ul class="list-group list-group-flush">${data.transactions.map((item) => `<li class="list-group-item">${escapeHtml(item.reason)}: <strong>${Number(item.amount) > 0 ? "+" : ""}${escapeHtml(item.amount)}</strong> <span class="text-secondary">· Balance ${escapeHtml(item.balanceAfter)}</span></li>`).join("")}</ul>`
-      : '<p class="text-secondary mb-0">No credit activity yet.</p>');
+    content.innerHTML = `<section class="credits-balance">
+      <div><p class="mb-1">Available balance</p><strong class="credits-balance-value">${escapeHtml(data.balance)}</strong><span> credits</span></div>
+      <a class="btn btn-primary" href="#/credits/purchase">Buy credits</a>
+    </section>
+    <section class="credit-history" aria-labelledby="credit-history-title">
+      <div class="credit-history-heading"><div><p class="eyebrow mb-1">Your activity</p><h2 class="h5 fw-bold mb-0" id="credit-history-title">Recent transactions</h2></div></div>
+      ${data.transactions.length ? `<ul class="credit-transactions">${data.transactions.map((item) => `
+        <li class="credit-transaction"><span class="study-item-icon">${icon("credit-card")}</span>
+          <div class="study-item-content"><strong class="d-block">${escapeHtml(item.reason)}</strong>
+            ${item.createdAt ? `<span class="small text-secondary">${escapeHtml(item.createdAt)}</span>` : ""}</div>
+          <div class="credit-amount"><strong class="${Number(item.amount) > 0 ? "credit-added" : ""}">${Number(item.amount) > 0 ? "+" : ""}${escapeHtml(item.amount)}</strong>
+            <span class="small text-secondary d-block">Balance ${escapeHtml(item.balanceAfter)}</span></div>
+        </li>`).join("")}</ul>`
+      : `<div class="study-empty">${icon("credit-card")}<p class="mb-1 fw-semibold">No credit activity yet</p><p class="text-secondary mb-0">Your transactions will appear here.</p></div>`}
+    </section>`;
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) navigate("/login");
     else {

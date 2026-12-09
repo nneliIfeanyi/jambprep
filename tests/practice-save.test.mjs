@@ -116,6 +116,11 @@ async function setup({ lessonId = "", initialSaved = {}, storageFails = false, s
       let stopped = false;
       return () => { if (!stopped) { stopped = true; calls.push(["modal-close"]); } };
     } },
+    "../navigation.js": {
+      backButton: () => '<button data-page-back>Back</button>',
+      goBack: (fallback) => { calls.push(["back", fallback]); },
+      pushLessonView: (id) => { context.window.location.hash = `#/practice?lesson=${id}`; }
+    },
     "../questionCache.js": { saveLessonAudio: async () => {} },
     "../savedItems.js": {
       getSavedItems: (kind) => {
@@ -154,10 +159,8 @@ test("saved lesson links open the separate lesson view and back returns to pract
   assert.equal(linked.elements.get("#practice-main").hidden, true);
   assert.equal(linked.elements.get("#lesson-screen").hidden, false);
   assert.equal(linked.elements.get("#lesson-section").open, true);
-  linked.elements.get("#back-to-practice").click();
-  assert.equal(linked.elements.get("#practice-main").hidden, false);
-  assert.equal(linked.elements.get("#lesson-screen").hidden, true);
-  assert.equal(linked.context.window.location.hash, "#/practice");
+  linked.elements.get("[data-page-back]").click();
+  assert(linked.calls.some(([type, fallback]) => type === "back" && fallback === "/practice"));
 });
 
 test("lesson generation keeps the modal open until the separate view is ready", async () => {
@@ -397,7 +400,8 @@ test("saved lessons list by syllabus topic and open read-only offline content", 
       return buttons;
     }
   };
-  const root = { innerHTML: "", querySelector: () => content };
+  const back = { addEventListener() {} };
+  const root = { innerHTML: "", querySelector: (selector) => selector === "[data-page-back]" ? back : content };
   const items = [
     { key: "deep", title: "Why <this>?", format: "dig-deeper", topicTitle: "Cells & tissue", sectionTitle: "Second <section>", explanation: "Answer & detail\nMore" },
     { key: "continuous", title: "Continuous", topicTitle: "Cells", format: "continuous", sections: [{ title: "Intro <tag>", text: "First & second\nNext" }] },
@@ -406,7 +410,8 @@ test("saved lessons list by syllabus topic and open read-only offline content", 
   const mocks = {
     "../api.js": { apiGet() {}, ApiError: class extends Error {} },
     "../buttonLoading.js": { setButtonLoading() {} },
-    "../dom.js": { escapeHtml: (value) => String(value).replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]), formatQuestionText() {}, questionImage() {}, showToast() {}, watchQuestionImages() {} },
+    "../dom.js": { escapeHtml: (value) => String(value).replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[char]), icon: () => "", formatQuestionText() {}, questionImage() {}, showToast() {}, watchQuestionImages() {} },
+    "../navigation.js": { backButton: () => '<button data-page-back>Back</button>', goBack() {} },
     "../savedItems.js": { getSavedItems: () => items, toggleSavedItem() {} },
     "../questionCache.js": { getSavedLessonAudio() {} },
     "./payment.js": { startPaystackCheckout() {} }

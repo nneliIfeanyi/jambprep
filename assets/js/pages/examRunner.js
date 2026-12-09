@@ -220,7 +220,7 @@ export async function mountExamRunner(root) {
     const updateTimer = () => {
       if (exam.mode === "demo") {
         timerLabel.textContent = "Practice mode";
-        timer.textContent = "Untimed";
+        timer.textContent = "00:00";
         return;
       }
       timerLabel.textContent = "Time remaining";

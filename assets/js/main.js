@@ -18,6 +18,7 @@ import { isInstalledPwa, mountInstallBanner } from "./pwa.js";
 import { applySavedTheme, mountStudentMenu } from "./studentMenu.js";
 import { mountAppNotifications } from "./appNotifications.js";
 import { mountCredits, mountSaved } from "./pages/saved.js";
+import { recordNavigation } from "./navigation.js";
 
 const app = document.querySelector("#app");
 let disposeCurrentPage = null;
@@ -80,6 +81,7 @@ if (callbackReference) {
   callbackUrl.hash = `#/payment/return?reference=${encodeURIComponent(callbackReference)}`;
   window.history.replaceState(null, "", callbackUrl.href);
 }
+recordNavigation();
 
 if ("launchQueue" in window) {
   window.launchQueue.setConsumer((params) => {
@@ -488,7 +490,7 @@ async function renderPage(route, page) {
     return mountPractice(page, navigate);
   }
   if (route.startsWith("/saved/") && studentRoutes.has(route)) {
-    return mountSaved(page, route.slice("/saved/".length));
+    return mountSaved(page, route.slice("/saved/".length), navigate);
   }
   if (route === "/credits/activity" || route === "/credits/purchase") {
     await mountCredits(page, route === "/credits/purchase", navigate);
@@ -595,6 +597,7 @@ async function initializeApp() {
 }
 
 window.addEventListener("hashchange", () => {
+  recordNavigation();
   const hashRoute = window.location.hash.slice(1).split("?")[0];
   if (hashRoute && !hashRoute.startsWith("/") && document.getElementById(hashRoute)) {
     return;

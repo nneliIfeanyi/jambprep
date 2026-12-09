@@ -161,6 +161,7 @@ test("demo retains its single map and has no cancel control", async () => {
   const { elements } = await setup({ mode: "demo", expiresAt: null });
   assert.doesNotMatch(elements.get("#exam-content").innerHTML, /id="subject-tabs"|id="cancel-exam"/);
   assert.equal(elements.get("#question-map").querySelectorAll("[data-question-index]").length, 7);
+  assert.equal(elements.get("#exam-timer").textContent, "00:00");
 });
 
 test("bookmarks the current question and updates its state while navigating", async () => {

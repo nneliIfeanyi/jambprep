@@ -4,6 +4,7 @@ import { escapeHtml, icon, showToast } from "../dom.js";
 import { getSavedItems, toggleSavedItem } from "../savedItems.js";
 import { saveLessonAudio } from "../questionCache.js";
 import { startGenerationModal } from "../generationProgress.js";
+import { backButton, goBack, pushLessonView } from "../navigation.js";
 import Choices from "../vendor/choices.js";
 import { mountPracticeCbt } from "./practiceCbt.js";
 
@@ -156,7 +157,7 @@ export async function mountPractice(root, navigate) {
         </div></details>
         </div>
         <section id="lesson-screen" hidden>
-          <button class="btn btn-link px-0 mb-3" id="back-to-practice" type="button">${icon("arrow-left")} Back to practise</button>
+          ${backButton("Go back from lesson")}
           <section class="card border-0 shadow-sm"><div class="card-body p-3 p-sm-4 p-md-5">
               <div id="lesson-view" hidden>
                 <h1 class="h4 fw-bold mb-3" id="lesson-title" tabindex="-1"></h1>
@@ -614,7 +615,7 @@ export async function mountPractice(root, navigate) {
         if (!mounted) return;
         pendingLesson = null;
         showLesson(data.lesson);
-        window.history.replaceState(null, "", `#/practice?lesson=${encodeURIComponent(data.lesson.id)}`);
+        pushLessonView(data.lesson.id);
         await refreshCredits();
       } catch (error) {
         report(error);
@@ -630,13 +631,9 @@ export async function mountPractice(root, navigate) {
     });
     prev.addEventListener("click", () => { index--; showSlide(); });
     next.addEventListener("click", () => { index++; showSlide(); });
-    root.querySelector("#back-to-practice").addEventListener("click", () => {
+    root.querySelector("[data-page-back]").addEventListener("click", () => {
       player.querySelector("audio").pause();
-      lessonScreen.hidden = true;
-      practiceMain.hidden = false;
-      window.history.replaceState(null, "", "#/practice");
-      root.querySelector("#lesson-section").open = true;
-      root.querySelector("#lesson-section").querySelector("summary").focus();
+      goBack("/practice", navigate);
     });
     retryExplanations.addEventListener("click", () => {
       if (!explanationsLoading) void loadExplanations(true);

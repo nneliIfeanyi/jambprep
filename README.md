@@ -195,7 +195,9 @@ download its generated voiceover from the lesson viewer; bookmark questions
 while reviewing a mock result. Saved lessons, audio, and bookmarks are stored
 on the current device and do not sync between devices. The menu also provides
 progress refresh and a device-local light/dark theme preference. Generated
-lessons open in a separate viewer; use Back to practise to return to the form.
+lessons open in a separate viewer. Use Back in the viewer or quick-access
+pages to return through in-app history; direct visits fall back to practise or
+the dashboard.
 
 PowerPoint export uses a local PptxGenJS bundle. After installing dependencies
 with `npm install`, rebuild it with `npm run build:pptx`. It does not need an
@@ -516,6 +518,7 @@ If the browser suspends or closes the app at time-up, the attempt is submitted
 when the app resumes; answers cannot be saved after the deadline. The deadline
 is device-local and depends on the device clock. Untimed demos retain their
 existing automatic submission when the app is left or hidden.
+The demo remains untimed and displays a static `00:00` in its timer area.
 
 The mock question map can be collapsed without hiding Submit or Cancel. Students
 can bookmark a question on the current device or report it for admin review
