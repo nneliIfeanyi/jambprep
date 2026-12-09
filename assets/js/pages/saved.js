@@ -27,16 +27,21 @@ export async function mountSaved(root, kind, navigate) {
     if (kind === "questions") {
       content.innerHTML = items.length ? items.map((item, index) => {
         return `
-        <article class="card border-0 shadow-sm mb-3"><div class="card-body">
-          <h2 class="h6 fw-bold">${escapeHtml(item.question.subjectName || item.question.subjectSlug || "UTME")}</h2>
-          <div class="question-text mb-3">${formatQuestionText(item.question.question)}</div>
+        <article class="card border-0 shadow-sm bookmarked-card"><div class="card-body p-3 p-sm-4">
+          <div class="bookmarked-heading">
+            <div class="d-flex align-items-center gap-3"><span class="study-item-icon">${icon("bookmark")}</span><div class="study-item-content">
+              <p class="eyebrow mb-1">Bookmarked question</p>
+              <h2 class="h6 fw-bold mb-0">${escapeHtml(item.question.subjectName || item.question.subjectSlug || "UTME")}</h2>
+            </div></div>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-remove="${index}">Remove bookmark</button>
+          </div>
+          <div class="question-text bookmarked-question">${formatQuestionText(item.question.question)}</div>
           ${questionImage(item.question)}
-          <ul>${Object.entries(item.question.options).filter(([key, value]) => key !== "e" || value.trim()).map(([key, value]) => `<li class="question-text">${escapeHtml(key.toUpperCase())}. ${formatQuestionText(value)}</li>`).join("")}</ul>
-          <div class="question-text mb-3"><strong>Correct answer:</strong> ${escapeHtml(String(item.question.answer).toUpperCase())}. ${formatQuestionText(item.question.options[item.question.answer] || "")}</div>
-          ${item.question.solution ? `<div class="question-text mb-3">${formatQuestionText(item.question.solution)}</div>` : ""}
-          <button type="button" class="btn btn-outline-secondary btn-sm" data-remove="${index}">Remove bookmark</button>
+          <ul class="bookmarked-options">${Object.entries(item.question.options).filter(([key, value]) => key !== "e" || value.trim()).map(([key, value]) => `<li><span class="bookmarked-option-letter">${escapeHtml(key.toUpperCase())}</span><div class="question-text">${formatQuestionText(value)}</div></li>`).join("")}</ul>
+          <div class="bookmarked-answer"><p class="eyebrow mb-2">Correct answer</p><div class="question-text"><strong>${escapeHtml(String(item.question.answer).toUpperCase())}.</strong> ${formatQuestionText(item.question.options[item.question.answer] || "")}</div></div>
+          ${item.question.solution ? `<div class="bookmarked-solution"><p class="eyebrow mb-2">Explanation</p><div class="question-text">${formatQuestionText(item.question.solution)}</div></div>` : ""}
         </div></article>`;
-      }).join("") : '<p class="text-secondary">No bookmarked questions yet. Bookmark questions during a mock or while reviewing a result.</p>';
+      }).join("") : `<div class="study-empty">${icon("bookmark")}<p class="mb-1 fw-semibold">No bookmarked questions yet</p><p class="text-secondary mb-0">Bookmark questions during a mock or while reviewing a result.</p></div>`;
     } else if (kind === "slides") {
       const selectedIndex = items.findIndex((item) => item.key === selectedLessonKey);
       if (selectedIndex === -1) selectedLessonKey = null;

@@ -14,7 +14,16 @@ async function setup({ kind, items = [], transactions = [], audio = null } = {})
       if (!controls.has(selector)) controls.set(selector, { hidden: false, textContent: "" });
       return controls.get(selector);
     },
-    querySelectorAll() { return []; }
+    querySelectorAll(selector) {
+      if (selector !== "[data-remove]") return [];
+      if (this.buttonsHtml === this.innerHTML) return this.buttons;
+      this.buttonsHtml = this.innerHTML;
+      this.buttons = [...this.innerHTML.matchAll(/data-remove="(\d+)"/g)].map((match) => ({
+        dataset: { remove: match[1] },
+        addEventListener(_type, callback) { this.click = callback; }
+      }));
+      return this.buttons;
+    }
   };
   const back = { addEventListener(_type, callback) { this.click = callback; } };
   const root = {
@@ -26,9 +35,15 @@ async function setup({ kind, items = [], transactions = [], audio = null } = {})
   const mocks = {
     "../api.js": { ApiError: class extends Error {}, apiGet: async () => ({ balance: 75, transactions }) },
     "../buttonLoading.js": { setButtonLoading() {} },
-    "../dom.js": { escapeHtml, icon: (name) => `<svg>${name}</svg>`, formatQuestionText: String, questionImage: () => "", showToast: (message) => calls.push(["toast", message]), watchQuestionImages() {} },
+    "../dom.js": { escapeHtml, icon: (name) => `<svg>${name}</svg>`, formatQuestionText: escapeHtml, questionImage: (question) => question.image ? '<img data-question-image>' : "", showToast: (message) => calls.push(["toast", message]), watchQuestionImages() {} },
     "../navigation.js": { backButton: () => '<button data-page-back>Back</button>', goBack: (fallback) => calls.push(["back", fallback]) },
-    "../savedItems.js": { getSavedItems: () => items, toggleSavedItem() {} },
+    "../savedItems.js": {
+      getSavedItems: () => items,
+      toggleSavedItem: (_kind, item) => {
+        calls.push(["remove", item.key]);
+        items.splice(items.indexOf(item), 1);
+      }
+    },
     "../questionCache.js": { getSavedLessonAudio: async () => audio },
     "./payment.js": { startPaystackCheckout() {} }
   };
@@ -71,4 +86,26 @@ test("saved audio loads offline copies and reports missing recordings", async ()
   const missing = await setup({ kind: "audio", items: [{ key: "1", title: "Cells" }] });
   assert.equal(missing.controls.get('[data-saved-audio="0"]').hidden, true);
   assert.match(missing.controls.get('[data-audio-status="0"]').textContent, /not downloaded/);
+});
+
+test("bookmarks show the question, choices, answer, explanation and diagram and can be removed", async () => {
+  const { content, calls } = await setup({
+    kind: "questions",
+    items: [{ key: "q1", question: {
+      subjectName: "Biology", question: "What is a <cell>?", image: "diagram.png",
+      options: { a: "First", b: "Second", c: "Third", d: "Fourth", e: "" },
+      answer: "b", solution: "Explanation & detail"
+    } }]
+  });
+  assert.match(content.innerHTML, /Biology/);
+  assert.match(content.innerHTML, /What is a &lt;cell&gt;\?/);
+  assert.match(content.innerHTML, /data-question-image/);
+  assert.match(content.innerHTML, /bookmarked-option-letter">A<\/span>[\s\S]*First/);
+  assert.doesNotMatch(content.innerHTML, /bookmarked-option-letter">E<\/span>/);
+  assert.match(content.innerHTML, /Correct answer[\s\S]*<strong>B\.<\/strong> Second/);
+  assert.match(content.innerHTML, /Explanation &amp; detail/);
+  content.querySelectorAll("[data-remove]")[0].click();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [["remove", "q1"]]);
+  assert.match(content.innerHTML, /No bookmarked questions yet/);
 });

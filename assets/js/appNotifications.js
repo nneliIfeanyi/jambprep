@@ -1,5 +1,5 @@
 import { apiGet, apiRequest } from "./api.js";
-import { escapeHtml, showToast } from "./dom.js";
+import { escapeHtml, icon, showToast } from "./dom.js";
 
 function dateTime(value) {
   const raw = String(value).replace(" ", "T");
@@ -20,15 +20,21 @@ export function mountAppNotifications(shell) {
   if (!trigger || !dialog) return;
   dialog.innerHTML = `
     <div class="student-menu-heading">
-      <h2 class="h4 mb-0" id="app-notification-title">Notifications</h2>
-      <button class="btn btn-outline-secondary" type="button" data-close aria-label="Close notifications">×</button>
+      <div><p class="eyebrow mb-1">Your updates</p><h2 class="h4 mb-0" id="app-notification-title">Notifications</h2></div>
+      <button class="btn btn-outline-secondary" type="button" data-close aria-label="Close notifications">${icon("x")}</button>
     </div>
-    <p class="small text-secondary mt-3">Enable notifications to receive realtime updates.</p>
-    <div class="d-flex gap-2 flex-wrap mb-3">
+    <div class="notification-settings">
+      <div class="d-flex align-items-start gap-3">
+        <span class="study-item-icon">${icon("bell")}</span>
+        <div><h3 class="h6 fw-bold mb-1">Stay up to date</h3>
+          <p class="small notification-muted mb-3">Enable notifications to receive realtime updates.</p>
       <button class="btn btn-outline-success btn-sm" type="button" data-notification-toggle disabled>Checking notifications…</button>
+        </div>
+      </div>
     </div>
+    <div class="notification-list-heading"><h3 class="h6 fw-bold mb-0">Recent updates</h3></div>
     <div data-list aria-live="polite"></div>
-    <div class="d-flex gap-2 mt-3">
+    <div class="notification-pagination">
       <button class="btn btn-outline-secondary btn-sm" type="button" data-prev>Previous</button>
       <button class="btn btn-outline-secondary btn-sm" type="button" data-next>Next</button>
     </div>`;
@@ -83,12 +89,12 @@ export function mountAppNotifications(shell) {
     try {
       const { notifications, hasMore } = await apiGet(`/api/app-notifications?page=${page}`);
       list.innerHTML = notifications.length ? notifications.map((item) => `
-        <article class="border rounded-3 p-3 mb-2">
-          <strong>${escapeHtml(item.title)}</strong>
-          <div class="small text-secondary">${escapeHtml(dateTime(item.sentAt))}</div>
-          <p class="mb-1">${escapeHtml(item.message)}</p>
-          ${item.readAt ? "" : `<button class="btn btn-link btn-sm p-0" type="button" data-read="${Number(item.id)}">Mark as read</button>`}
-        </article>`).join("") : '<p class="text-secondary">No notifications yet.</p>';
+        <article class="notification-card${item.readAt ? "" : " is-unread"}">
+          <div class="notification-card-heading"><strong>${escapeHtml(item.title)}</strong>${item.readAt ? "" : '<span class="notification-new">New</span>'}</div>
+          <div class="small notification-muted mt-1">${escapeHtml(dateTime(item.sentAt))}</div>
+          <p class="notification-message">${escapeHtml(item.message)}</p>
+          ${item.readAt ? "" : `<button class="btn btn-outline-success btn-sm" type="button" data-read="${Number(item.id)}">Mark as read</button>`}
+        </article>`).join("") : `<div class="study-empty">${icon("bell")}<p class="mb-1 fw-semibold">No notifications yet</p><p class="notification-muted mb-0">Your updates will appear here.</p></div>`;
       previous.disabled = page === 1;
       next.disabled = !hasMore;
     } catch (error) {

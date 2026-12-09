@@ -532,6 +532,42 @@ a {
 .study-audio-card + .study-audio-card { margin-top: .75rem; }
 .study-audio-card .card-body > .d-flex > div { min-width: 0; }
 .study-audio-card h2 { overflow-wrap: anywhere; }
+.bookmarked-card { border-radius: 1rem; }
+.bookmarked-card + .bookmarked-card { margin-top: .75rem; }
+.bookmarked-heading .btn-outline-secondary, #app-notification-dialog .btn-outline-secondary {
+  --bs-btn-color: var(--ink);
+  --bs-btn-border-color: var(--line);
+}
+.bookmarked-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.bookmarked-heading > div { min-width: 0; }
+.bookmarked-question { margin: 1.25rem 0 1rem; font-weight: 600; }
+.bookmarked-options { display: grid; gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.bookmarked-options li { display: flex; align-items: flex-start; gap: .75rem; padding: .7rem; border: 1px solid var(--line); border-radius: .7rem; }
+.bookmarked-option-letter {
+  display: grid;
+  flex: 0 0 1.7rem;
+  height: 1.7rem;
+  place-items: center;
+  border-radius: .45rem;
+  background: var(--bs-tertiary-bg);
+  color: var(--green-light);
+  font-weight: 700;
+}
+.bookmarked-options .question-text { min-width: 0; overflow-wrap: anywhere; }
+.bookmarked-answer, .bookmarked-solution { padding: 1rem; border-radius: .75rem; background: var(--bs-tertiary-bg); }
+.bookmarked-solution { margin-top: .75rem; }
+.bookmarked-card .question-text > :last-child { margin-bottom: 0; }
+.notification-settings, .notification-card { padding: 1rem; border: 1px solid var(--line); border-radius: .9rem; }
+.notification-muted { color: var(--muted); }
+.notification-settings { background: var(--bs-tertiary-bg); }
+.notification-list-heading { margin: 1.5rem 0 .75rem; }
+.notification-card + .notification-card { margin-top: .65rem; }
+.notification-card.is-unread { border-left: .25rem solid var(--green-light); }
+.notification-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.notification-card-heading strong, .notification-message { min-width: 0; overflow-wrap: anywhere; }
+.notification-new { flex-shrink: 0; padding: .15rem .5rem; border-radius: 1rem; background: var(--bs-tertiary-bg); color: var(--green-light); font-size: .75rem; font-weight: 700; }
+.notification-message { margin: .75rem 0; white-space: pre-wrap; }
+.notification-pagination { display: flex; justify-content: space-between; gap: .75rem; margin-top: 1rem; }
 .credits-balance {
   display: flex;
   flex-wrap: wrap;
