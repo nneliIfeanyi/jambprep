@@ -10,55 +10,19 @@ export function renderLanding(authNavigation) {
           <p class="lead text-secondary mt-3">
             Study your syllabus, practise questions, and take timed mocks—all in one place.
           </p>
-          <div class="d-flex flex-wrap align-items-center gap-3 mt-3" id="landing-account-actions">${accountActions}</div>
-          <div class="landing-price mt-3 p-3 p-sm-4 rounded-3 border">
-            <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
-              <span class="small fw-semibold text-secondary">One year of mock access</span>
-              <span class="small text-secondary">Standard <del>₦4,500</del></span>
-            </div>
-            <p class="mb-1 mt-2"><strong class="fs-4">₦2,900</strong> <span class="text-secondary">with a valid referral code</span></p>
-            <p class="small text-secondary mb-0">Enter the code during registration or before your first subscription payment. Prices may change.</p>
-          </div>
-          <p class="small text-secondary mt-3 mb-0">AI lessons and voiceovers use separate AI credits.</p>
+          <div class="d-flex flex-wrap align-items-center gap-3 mt-4" id="landing-account-actions">${accountActions}</div>
         </div>
         <div class="col-lg-5">
-          <div class="exam-preview card border-0 shadow-sm">
-            <div class="exam-preview-header p-4">
-              <div class="d-flex justify-content-between align-items-center gap-3">
-                <div>
-                  <p class="small text-uppercase fw-semibold mb-2">Mock exam preview</p>
-                  <h2 class="h4 fw-bold mb-0">Your exam, your subjects</h2>
-                </div>
-                <span class="exam-preview-icon">${icon("clipboard-list")}</span>
-              </div>
-            </div>
-            <div class="card-body p-4">
-              <div class="d-flex justify-content-between align-items-center pb-3 border-bottom">
-                <span class="small text-secondary">Timed practice</span>
-                <span class="small fw-semibold">${icon("timer")} 2 hours</span>
-              </div>
-              <div class="d-flex justify-content-between align-items-baseline mt-4 mb-2">
-                <h3 class="h6 fw-bold mb-0">Choose four subjects</h3>
-                <span class="small text-secondary">Up to 180 questions</span>
-              </div>
-              <div class="exam-subject-list">
-                <div>${icon("check")}<span>English</span><span>Selected</span></div>
-                <div>${icon("check")}<span>Mathematics</span><span>Selected</span></div>
-                <div>${icon("check")}<span>Biology</span><span>Selected</span></div>
-                <div>${icon("check")}<span>Economics</span><span>Selected</span></div>
-              </div>
-              <p class="small text-secondary mt-3 mb-0">Choose an available year when preparing your mock.</p>
+          <div class="hero-study-visual">
+            <img class="hero-study-image" src="./assets/images/landing-study.jpg"
+              alt="Two students studying together with an online practice quiz"
+              width="1536" height="1024" fetchpriority="high" decoding="async">
+            <div class="hero-study-caption">
+              <span class="hero-study-caption-icon">${icon("book-open")}</span>
+              <span><strong>Study with confidence</strong><span>Choose four subjects · Up to 180 questions · 2 hours</span></span>
             </div>
           </div>
         </div>
-      </div>
-    </section>
-
-    <section class="container py-4" aria-label="Exam format">
-      <div class="row g-3">
-        <div class="col-4"><div class="fact-card"><strong>4 subjects</strong><span>English plus your selected subjects</span></div></div>
-        <div class="col-4"><div class="fact-card"><strong>Up to 180</strong><span>questions, per timed mock</span></div></div>
-        <div class="col-4"><div class="fact-card"><strong>2 hours</strong><span>for each timed mock</span></div></div>
       </div>
     </section>
 
@@ -143,6 +107,6 @@ export function renderLandingActions(authNavigation) {
   }
   return `
     <a class="btn btn-primary btn-lg" href="#/register">${icon("user-plus")} Create account</a>
-    <a class="landing-signin-link" href="#/login">Already have an account? Sign in</a>
+    <a class="btn btn-outline-success btn-lg" href="#/demo">${icon("circle-play")} Try free demo</a>
   `;
 }

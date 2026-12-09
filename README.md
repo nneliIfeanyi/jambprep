@@ -508,6 +508,15 @@ calculator. Full mocks show an English-first subject selector and a separate
 question map for each subject; students can switch subjects in any order.
 The map shows the actual number available if some questions are missing.
 Mock and demo exams can be taken in the browser or installed PWA.
+Visitors can start a guest demo from the landing page without an account.
+The API offers seven historical questions from the local question bank for
+each eligible subject, using a fixed set from its latest available year with
+at least seven text-only questions. This limits public access to the paid
+question bank; subjects without enough suitable questions are not shown.
+The guest demo requires internet access. Answers and results exist only in
+page memory and are cleared when the visitor leaves the result page or
+reloads. They are never synced to an account. The existing account-based
+demo is unchanged. Deploy the companion API changes before the frontend.
 The compact install banner appears above the header and can reappear when the dashboard or Mock page loads after it
 is dismissed, provided the browser offers installation again. Cancelling the
 browser's own install dialog consumes that offer; the browser decides whether

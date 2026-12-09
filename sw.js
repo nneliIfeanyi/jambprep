@@ -1,4 +1,4 @@
-const CACHE_NAME = "goodscores-shell-v116";
+const CACHE_NAME = "goodscores-shell-v121";
 const APP_ROOT = new URL("./", self.registration.scope).href;
 const APP_SHELL = [
   "./",
@@ -28,6 +28,7 @@ const APP_SHELL = [
   "./assets/js/pages/mockPreparation.js",
   "./assets/js/pages/mock.js",
   "./assets/js/pages/demoPreparation.js",
+  "./assets/js/pages/guestDemo.js",
   "./assets/js/pages/practice.js",
   "./assets/js/pages/practiceCbt.js",
   "./assets/js/pages/saved.js",
@@ -42,6 +43,7 @@ const APP_SHELL = [
   "./assets/icons/apple-touch-icon.png",
   "./assets/icons/app-192.png",
   "./assets/icons/app-512.png",
+  "./assets/images/landing-study.jpg",
   "./assets/icons/lucide.svg"
 ].map((path) => new URL(path, self.registration.scope).href);
 

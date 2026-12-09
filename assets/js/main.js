@@ -10,6 +10,7 @@ import { mountPaymentReturn } from "./pages/payment.js";
 import { mountMockPreparation } from "./pages/mockPreparation.js";
 import { mountMock } from "./pages/mock.js";
 import { mountDemoPreparation } from "./pages/demoPreparation.js";
+import { mountGuestDemo } from "./pages/guestDemo.js";
 import { mountPractice } from "./pages/practice.js";
 import { mountExamResult, mountExamRunner } from "./pages/examRunner.js";
 import { icon, showToast } from "./dom.js";
@@ -334,6 +335,9 @@ function renderShell(route) {
     "/mock/demo": "Mock demo",
     "/mock/exam": "Exam",
     "/mock/results": "Results",
+    "/demo": "Free demo",
+    "/demo/exam": "Free demo",
+    "/demo/results": "Demo results",
     "/payment/return": "Payment"
   };
   const pageLabel = pageLabels[route] || "Home";
@@ -402,7 +406,7 @@ function renderShell(route) {
   updateHeaderNavigation();
   updateOfflineNotice();
   if (studentShell || route === "/agent") mountAppNotifications(app);
-  if (route !== "/mock/exam") mountInstallBanner(app.querySelector(".site-header"), route);
+  if (route !== "/mock/exam" && route !== "/demo/exam") mountInstallBanner(app.querySelector(".site-header"), route);
   if (studentShell) mountStudentMenu(app, async () => {
     if (route === "/dashboard") await renderRoute();
   });
@@ -450,10 +454,11 @@ async function renderPage(route, page) {
   if (!await enforceRouteAccess(route)) {
     return;
   }
-  if (route !== "/mock/exam") {
+  if (route !== "/mock/exam" && route !== "/demo/exam") {
     refreshHeaderAuthentication();
   } else {
     window.GOODSCORES_EXAM_LOCKED = true;
+    window.GOODSCORES_EXAM_ROUTE = route;
   }
 
   if (route === "/register" || route === "/login" || route === "/agent/register" || route === "/agent/login") {
@@ -519,6 +524,22 @@ async function renderPage(route, page) {
   if (route === "/mock/demo") {
     await mountDemoPreparation(page, navigate);
     return;
+  }
+
+  if (route === "/demo") {
+    await mountGuestDemo(page, navigate);
+    return;
+  }
+
+  if (route === "/demo/exam") {
+    await mountExamRunner(page, { guest: true });
+    return;
+  }
+
+  if (route === "/demo/results") {
+    const hashQuery = window.location.hash.split("?")[1] ?? "";
+    const resultId = new URLSearchParams(hashQuery).get("id");
+    return mountExamResult(page, resultId, { guest: true });
   }
 
   if (route === "/mock/exam") {
@@ -603,11 +624,12 @@ window.addEventListener("hashchange", () => {
     return;
   }
   const route = window.location.hash.slice(1).split("?")[0] || "/";
-  if (window.GOODSCORES_EXAM_LOCKED && route !== "/mock/exam") {
+  const examRoute = window.GOODSCORES_EXAM_ROUTE || "/mock/exam";
+  if (window.GOODSCORES_EXAM_LOCKED && route !== examRoute) {
     window.history.replaceState(
       null,
       "",
-      `${window.location.pathname}${window.location.search}#/mock/exam`
+      `${window.location.pathname}${window.location.search}#${examRoute}`
     );
     return;
   }

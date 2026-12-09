@@ -1,4 +1,5 @@
 import {
+  clearGuestDemo,
   completeActiveExam,
   getActiveExam,
   getExamResult,
@@ -26,7 +27,8 @@ function subjectTabLabel(subject) {
     : subject.name;
 }
 
-export async function mountExamRunner(root) {
+export async function mountExamRunner(root, { guest = false } = {}) {
+  const exitMarkerKey = EXIT_MARKER;
   root.innerHTML = `
     <section class="container-fluid py-3 py-lg-4">
       <div class="mx-auto exam-container">
@@ -41,15 +43,21 @@ export async function mountExamRunner(root) {
   watchQuestionImages(content);
 
   try {
-    const activeExam = await getActiveExam();
+    const activeExam = await getActiveExam({ guest });
     if (!activeExam) {
       window.GOODSCORES_EXAM_LOCKED = false;
+      window.GOODSCORES_EXAM_ROUTE = null;
       loading.hidden = true;
-      showToast("There is no active exam to resume. Visit Mock to prepare an exam.");
+      showToast(guest ? "There is no active demo to resume. Start a new demo." : "There is no active exam to resume. Visit Mock to prepare an exam.");
+      if (guest) {
+        content.innerHTML = `<a class="btn btn-primary" href="#/demo">Start a new demo</a>`;
+        content.hidden = false;
+      }
       return;
     }
 
     window.GOODSCORES_EXAM_LOCKED = true;
+    window.GOODSCORES_EXAM_ROUTE = guest ? "/demo/exam" : "/mock/exam";
     const shellHeader = document.querySelector(".site-header");
     const shellFooter = document.querySelector(".site-footer");
     if (shellHeader) shellHeader.hidden = true;
@@ -80,8 +88,8 @@ export async function mountExamRunner(root) {
                 <p class="small text-secondary mb-0" id="question-progress" role="status"></p>
                 <div class="d-flex align-items-center gap-2">
                   <button class="btn btn-sm btn-outline-secondary" id="open-calculator" type="button" aria-haspopup="dialog" aria-controls="exam-calculator" aria-label="Open calculator" title="Calculator">${icon("calculator")}</button>
-                  <button class="btn btn-sm btn-outline-secondary" id="bookmark-question" type="button" aria-label="Bookmark question" title="Bookmark question" aria-pressed="false">${icon("bookmark")}</button>
-                  ${activeExam.mode !== "practice" ? `<button class="btn btn-sm btn-outline-secondary" id="report-question" type="button" aria-label="Report question" title="Report question" aria-haspopup="dialog" aria-controls="question-report-dialog">${icon("flag")}</button>` : ""}
+                  ${!guest ? `<button class="btn btn-sm btn-outline-secondary" id="bookmark-question" type="button" aria-label="Bookmark question" title="Bookmark question" aria-pressed="false">${icon("bookmark")}</button>` : ""}
+                  ${!guest && activeExam.mode !== "practice" ? `<button class="btn btn-sm btn-outline-secondary" id="report-question" type="button" aria-label="Report question" title="Report question" aria-haspopup="dialog" aria-controls="question-report-dialog">${icon("flag")}</button>` : ""}
                   <button class="btn btn-sm btn-outline-secondary" id="clear-answer" type="button">${icon("x")} Clear answer</button>
                 </div>
               </div>
@@ -143,7 +151,7 @@ export async function mountExamRunner(root) {
         </div>
       </dialog>
 
-      ${activeExam.mode !== "practice" ? `<dialog class="exam-confirm" id="question-report-dialog" aria-labelledby="question-report-title">
+      ${!guest && activeExam.mode !== "practice" ? `<dialog class="exam-confirm" id="question-report-dialog" aria-labelledby="question-report-title">
         <form id="question-report-form" class="p-4">
           <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
             <h2 class="h5 fw-bold mb-0" id="question-report-title">Report question</h2>
@@ -287,15 +295,17 @@ export async function mountExamRunner(root) {
       const total = currentSubject ? currentSubject.indices.length : exam.questions.length;
       progress.textContent = `${subjectName} · Question ${number} of ${total}`;
       const bookmark = content.querySelector("#bookmark-question");
-      try {
-        const saved = getSavedItems("questions").some((item) => item.key === String(question.id));
-        bookmark.disabled = false;
-        bookmark.setAttribute("aria-pressed", String(saved));
-        bookmark.setAttribute("aria-label", saved ? "Remove question bookmark" : "Bookmark question");
-        bookmark.title = saved ? "Remove bookmark" : "Bookmark question";
-      } catch (error) {
-        bookmark.disabled = true;
-        showToast(error instanceof Error ? error.message : "Could not read bookmarks.");
+      if (bookmark) {
+        try {
+          const saved = getSavedItems("questions").some((item) => item.key === String(question.id));
+          bookmark.disabled = false;
+          bookmark.setAttribute("aria-pressed", String(saved));
+          bookmark.setAttribute("aria-label", saved ? "Remove question bookmark" : "Bookmark question");
+          bookmark.title = saved ? "Remove bookmark" : "Bookmark question";
+        } catch (error) {
+          bookmark.disabled = true;
+          showToast(error instanceof Error ? error.message : "Could not read bookmarks.");
+        }
       }
       questionPanel.innerHTML = `
         <h2 class="h5 fw-bold mb-3" id="question-title">Question ${number}</h2>
@@ -318,7 +328,7 @@ export async function mountExamRunner(root) {
           questionPanel.querySelectorAll(".answer-choice").forEach((choice) => choice.classList.remove("is-selected"));
           input.closest(".answer-choice").classList.add("is-selected");
           try {
-            exam = await saveExamAnswer(exam.id, question.id, input.value);
+            exam = await saveExamAnswer(exam.id, question.id, input.value, { guest });
             renderQuestionMap();
           } catch (error) {
             showToast(error instanceof Error ? error.message : "Could not save your answer.");
@@ -339,24 +349,27 @@ export async function mountExamRunner(root) {
         if (timerInterval !== null) {
           clearInterval(timerInterval);
         }
-        const savedExam = await getActiveExam();
+        const savedExam = await getActiveExam({ guest });
         if (!savedExam || savedExam.id !== exam.id) {
           throw new Error("The active exam changed before it could be submitted.");
         }
         exam = savedExam;
         const finishReason = exam.mode !== "demo" && Date.now() >= exam.expiresAt ? "time_expired" : reason;
         const result = createResult(exam, finishReason);
-        await completeActiveExam(exam.id, result);
+        await completeActiveExam(exam.id, result, { guest });
         document.removeEventListener("visibilitychange", onVisibilityChange);
         window.removeEventListener("pagehide", onPageHide);
         window.removeEventListener("pageshow", onPageShow);
-        try {
-          localStorage.removeItem(EXIT_MARKER);
-        } catch (error) {
-          showToast(error instanceof Error ? error.message : "Could not clear the exam exit marker.");
+        if (!guest) {
+          try {
+            localStorage.removeItem(exitMarkerKey);
+          } catch (error) {
+            showToast(error instanceof Error ? error.message : "Could not clear the exam exit marker.");
+          }
         }
         window.GOODSCORES_EXAM_LOCKED = false;
-        window.location.hash = finishReason === "cancelled" ? "#/mock" : `#/mock/results?id=${encodeURIComponent(exam.id)}`;
+        window.GOODSCORES_EXAM_ROUTE = null;
+        window.location.hash = finishReason === "cancelled" ? "#/mock" : `#${guest ? "/demo/results" : "/mock/results"}?id=${encodeURIComponent(exam.id)}`;
         if (result.mode === "full" && finishReason !== "cancelled" && Number.isSafeInteger(exam.userId)) {
           getMockProgress(exam.userId).catch((error) => {
             showToast(`Result saved on this device. Sync failed: ${error instanceof Error ? error.message : "try refreshing Home when online."}`);
@@ -377,10 +390,12 @@ export async function mountExamRunner(root) {
     };
 
     const recordDetectedExit = () => {
-      try {
-        localStorage.setItem(EXIT_MARKER, exam.id);
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : "Could not record the exam exit.");
+      if (!guest) {
+        try {
+          localStorage.setItem(exitMarkerKey, exam.id);
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : "Could not record the exam exit.");
+        }
       }
       saveAndFinish("left_screen");
     };
@@ -401,13 +416,13 @@ export async function mountExamRunner(root) {
     });
     content.querySelector("#clear-answer").addEventListener("click", async () => {
       try {
-        exam = await saveExamAnswer(exam.id, exam.questions[currentIndex].id, null);
+        exam = await saveExamAnswer(exam.id, exam.questions[currentIndex].id, null, { guest });
         renderQuestion();
       } catch (error) {
         showToast(error instanceof Error ? error.message : "Could not clear the answer.");
       }
     });
-    content.querySelector("#bookmark-question").addEventListener("click", (event) => {
+    content.querySelector("#bookmark-question")?.addEventListener("click", (event) => {
       try {
         const question = exam.questions[currentIndex];
         const saved = toggleSavedItem("questions", { key: String(question.id), question });
@@ -419,7 +434,7 @@ export async function mountExamRunner(root) {
         showToast(error instanceof Error ? error.message : "Could not save the bookmark.");
       }
     });
-    if (exam.mode !== "practice") {
+    if (!guest && exam.mode !== "practice") {
       const reportDialog = content.querySelector("#question-report-dialog");
       const reportForm = content.querySelector("#question-report-form");
       const reportButton = content.querySelector("#submit-question-report");
@@ -575,10 +590,12 @@ export async function mountExamRunner(root) {
     updateTimer();
 
     let exitMarker = null;
-    try {
-      exitMarker = localStorage.getItem(EXIT_MARKER);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not check the previous exam state.");
+    if (!guest) {
+      try {
+        exitMarker = localStorage.getItem(exitMarkerKey);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "Could not check the previous exam state.");
+      }
     }
     loading.hidden = true;
     content.hidden = false;
@@ -586,19 +603,20 @@ export async function mountExamRunner(root) {
       await saveAndFinish("left_screen");
     } else if (exitMarker) {
       try {
-        localStorage.removeItem(EXIT_MARKER);
+        localStorage.removeItem(exitMarkerKey);
       } catch (error) {
         showToast(error instanceof Error ? error.message : "Could not clear the previous exam exit marker.");
       }
     }
   } catch (error) {
     window.GOODSCORES_EXAM_LOCKED = false;
+    window.GOODSCORES_EXAM_ROUTE = null;
     loading.hidden = true;
     showToast(error instanceof Error ? error.message : "Could not load the exam.");
   }
 }
 
-export async function mountExamResult(root, resultId) {
+export async function mountExamResult(root, resultId, { guest = false } = {}) {
   root.innerHTML = `
     <section class="container py-5">
       <div class="row justify-content-center">
@@ -613,9 +631,9 @@ export async function mountExamResult(root, resultId) {
   const content = root.querySelector("#result-content");
   watchQuestionImages(content);
   try {
-    const result = await getExamResult(resultId);
+    const result = await getExamResult(resultId, { guest });
     if (!result) {
-      throw new Error("This exam result is not available on this device.");
+      throw new Error(guest ? "This demo result is no longer available. Start a new demo." : "This exam result is not available on this device.");
     }
     const reason = result.finishReason === "left_screen"
       ? "This attempt was submitted when the app was left or hidden."
@@ -626,10 +644,12 @@ export async function mountExamResult(root, resultId) {
       .map((subject) => `<li class="list-group-item d-flex justify-content-between"><span>${escapeHtml(subject.name)}</span><strong>${subject.score} / ${subject.total}</strong></li>`)
       .join("");
     let savedQuestions = [];
-    try {
-      savedQuestions = getSavedItems("questions");
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not read bookmarks.");
+    if (!guest) {
+      try {
+        savedQuestions = getSavedItems("questions");
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "Could not read bookmarks.");
+      }
     }
     const subjectQuestionCounts = new Map();
     const review = result.questions.map((question, index) => {
@@ -649,7 +669,7 @@ export async function mountExamResult(root, resultId) {
           <div class="question-text mb-1 ${correct ? "text-success" : "text-danger"}"><strong>Your answer:</strong> ${answerLabel(given)}</div>
           <div class="question-text mb-1 text-success"><strong>Correct answer:</strong> ${answerLabel(question.answer)}</div>
           ${question.solution ? `<div class="question-text small text-secondary mb-0"><strong>Explanation:</strong> ${formatQuestionText(question.solution)}</div>` : ""}
-          <button class="btn btn-outline-secondary btn-sm mt-3" type="button" data-bookmark-index="${index}" aria-pressed="${savedQuestions.some((item) => item.key === String(question.id))}">${savedQuestions.some((item) => item.key === String(question.id)) ? "Remove bookmark" : "Bookmark question"}</button>
+          ${!guest ? `<button class="btn btn-outline-secondary btn-sm mt-3" type="button" data-bookmark-index="${index}" aria-pressed="${savedQuestions.some((item) => item.key === String(question.id))}">${savedQuestions.some((item) => item.key === String(question.id)) ? "Remove bookmark" : "Bookmark question"}</button>` : ""}
         </article>
       `;
     }).join("");
@@ -662,14 +682,14 @@ export async function mountExamResult(root, resultId) {
           <p class="text-secondary">${Math.round((result.score / result.questions.length) * 100)}% correct · ${escapeHtml(reason)}</p>
           <h2 class="h5 fw-bold mt-4">Subject breakdown</h2>
           <ul class="list-group mb-4">${subjectScores}</ul>
-          <details>
+          <details ${guest ? "open" : ""}>
             <summary class="btn btn-outline-secondary mb-3">Review answers and explanations</summary>
             ${review}
           </details>
           <div class="d-flex flex-wrap gap-2 mt-4">
-            ${result.mode === "demo" ? `<a class="btn btn-outline-success" href="#/mock">${icon("arrow-left")} Back to mock</a>` : ""}
+            ${guest ? `<a class="btn btn-outline-success" href="#/demo">${icon("arrow-left")} Try another demo</a><a class="btn btn-primary" href="#/register">${icon("user-plus")} Create account</a>` : result.mode === "demo" ? `<a class="btn btn-outline-success" href="#/mock">${icon("arrow-left")} Back to mock</a>` : ""}
             ${result.mode === "practice" ? `<a class="btn btn-outline-success" href="#/practice">${icon("arrow-left")} Back to practice</a>` : ""}
-            <a class="btn btn-primary" href="#/dashboard">${icon("layout-dashboard")} Back to dashboard</a>
+            ${!guest ? `<a class="btn btn-primary" href="#/dashboard">${icon("layout-dashboard")} Back to dashboard</a>` : ""}
           </div>
         </div>
       </div>
@@ -691,7 +711,12 @@ export async function mountExamResult(root, resultId) {
   } catch (error) {
     loading.hidden = true;
     showToast(error instanceof Error ? error.message : "Could not load the result.");
+    if (guest) {
+      content.innerHTML = `<p class="text-secondary">This demo result is no longer available.</p><a class="btn btn-primary" href="#/demo">Start a new demo</a>`;
+      content.hidden = false;
+    }
   }
+  if (guest) return clearGuestDemo;
 }
 
 function createResult(exam, finishReason) {

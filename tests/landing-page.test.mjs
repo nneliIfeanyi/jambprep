@@ -25,18 +25,23 @@ test("landing page uses a clear headline, current product details and restrained
   assert.match(html, /Prepare for UTME<br><span>with confidence\./);
   assert.match(html, /row align-items-center g-4 g-lg-5/);
   assert.match(html, /lead text-secondary mt-3/);
-  assert.match(html, /landing-price mt-3/);
+  const hero = html.slice(0, html.indexOf('<section class="container py-5 my-lg-4"'));
+  assert.doesNotMatch(hero, /landing-price|One year of mock access|₦4,500|₦2,900|AI lessons and voiceovers use separate AI credits/);
   assert.match(html, /Study your syllabus, practise questions, and take timed mocks/);
   assert.match(html, /Choose four subjects/);
   assert.match(html, /Up to 180 questions/);
-  assert.match(html, /One year of mock access/);
+  assert.match(html, /src="\.\/assets\/images\/landing-study\.jpg"/);
+  assert.match(html, /alt="Two students studying together with an online practice quiz"/);
+  assert.match(html, /class="hero-study-caption"/);
+  assert.doesNotMatch(html, /class="exam-preview card/);
   assert.match(html, /in-depth written lessons/);
   assert.match(html, /comprehensive lesson follow-up questions cost 25 credits/);
   assert.doesNotMatch(html, /questions targeted|One year<\/strong><span>per mock attempt/);
   assert.doesNotMatch(html, /progressbar|Full mock format/);
   const actions = landing.renderLandingActions({ known: true, authenticated: false });
   assert.match(actions, /Create account/);
-  assert.match(actions, /Already have an account\? Sign in/);
+  assert.match(actions, /href="#\/demo"[^>]*>[\s\S]*Try free demo/);
+  assert.doesNotMatch(actions, /Already have an account\? Sign in/);
 });
 
 test("landing support footer uses icons and links to the requested Facebook page", async () => {

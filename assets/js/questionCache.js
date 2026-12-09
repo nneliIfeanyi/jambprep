@@ -11,6 +11,34 @@ const IMAGE_CACHE_NAME = "goodscores-question-images-v1";
 export const FULL_MOCK_TARGET = 180;
 export const FULL_MOCK_MAX_MISSING = 5;
 let databasePromise;
+let guestExam = null;
+let guestResult = null;
+
+export function clearGuestDemo() {
+  guestExam = null;
+  guestResult = null;
+}
+
+export async function clearLegacyGuestDemo() {
+  if (!("indexedDB" in window)) return;
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, "readwrite");
+    const store = transaction.objectStore(STORE_NAME);
+    store.delete("guest-exam:active");
+    const request = store.openCursor(IDBKeyRange.bound("guest-result:", "guest-result:\uffff"));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor) {
+        cursor.delete();
+        cursor.continue();
+      }
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("Could not clear previous guest demo data."));
+    transaction.onabort = () => reject(transaction.error || new Error("Could not clear previous guest demo data."));
+  });
+}
 
 function isValidFullMockCount(questions) {
   return Array.isArray(questions)
@@ -314,7 +342,8 @@ export async function saveMockForOffline(year) {
   await savePreparedMock(year, saved);
 }
 
-export async function getActiveExam() {
+export async function getActiveExam({ guest = false } = {}) {
+  if (guest) return guestExam;
   const record = await readRecord(ACTIVE_EXAM_KEY);
   if (record === null) {
     return null;
@@ -340,7 +369,7 @@ export async function getActiveExam() {
   return record;
 }
 
-export async function createActiveExam({ mode, year = null, questions, durationMinutes }) {
+export async function createActiveExam({ mode, year = null, questions, durationMinutes, guest = false }) {
   const validCount = mode === "full"
     ? isValidFullMockCount(questions)
     : mode === "practice" ? isValidPracticeCount(questions)
@@ -352,11 +381,14 @@ export async function createActiveExam({ mode, year = null, questions, durationM
     throw new Error("This exam does not contain a valid set of unique questions.");
   }
 
-  const userId = getStoredUserId();
-  if (!userId) {
+  const userId = guest ? null : getStoredUserId();
+  if (guest && mode !== "demo") {
+    throw new Error("Guest access is limited to the demo.");
+  }
+  if (!guest && !userId) {
     throw new Error("Sign in before starting an exam.");
   }
-  questions = await cacheQuestionImages(questions);
+  if (!guest) questions = await cacheQuestionImages(questions);
   const startedAt = Date.now();
   const record = {
     key: ACTIVE_EXAM_KEY,
@@ -371,6 +403,12 @@ export async function createActiveExam({ mode, year = null, questions, durationM
     expiresAt: mode === "full" ? startedAt + 2 * 60 * 60 * 1000
       : mode === "practice" ? startedAt + durationMinutes * 60 * 1000 : null
   };
+  if (guest) {
+    if (guestExam) throw new Error("A demo attempt is already active. Resume it before starting another.");
+    guestResult = null;
+    guestExam = record;
+    return record;
+  }
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
@@ -606,7 +644,21 @@ async function imageCacheKey(value) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function saveExamAnswer(examId, questionId, answer) {
+export async function saveExamAnswer(examId, questionId, answer, { guest = false } = {}) {
+  if (guest) {
+    const question = guestExam?.questions.find((item) => item.id === questionId);
+    if (!guestExam || guestExam.id !== examId || !question) {
+      throw new Error("The active demo changed. Restart the demo before answering.");
+    }
+    if (answer !== null && (typeof answer !== "string" || !Object.prototype.hasOwnProperty.call(question.options, answer))) {
+      throw new Error("Choose one of the listed answer options.");
+    }
+    const answers = { ...guestExam.answers };
+    if (answer === null) delete answers[String(questionId)];
+    else answers[String(questionId)] = answer;
+    guestExam = { ...guestExam, answers };
+    return guestExam;
+  }
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
@@ -650,7 +702,7 @@ export async function saveExamAnswer(examId, questionId, answer) {
   });
 }
 
-export async function completeActiveExam(examId, result) {
+export async function completeActiveExam(examId, result, { guest = false } = {}) {
   if (!result || result.id !== examId || !Array.isArray(result.questions)
     || result.questions.length < 1
     || result.questions.some((question) => !isValidExamQuestion(question))
@@ -661,11 +713,20 @@ export async function completeActiveExam(examId, result) {
     throw new Error("The exam result is invalid and could not be saved.");
   }
 
+  if (guest) {
+    if (!guestExam || guestExam.id !== examId || result.mode !== "demo") {
+      throw new Error("The active demo changed before it could be submitted.");
+    }
+    guestResult = { ...result, userId: null };
+    guestExam = null;
+    return;
+  }
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
     const store = transaction.objectStore(STORE_NAME);
-    const request = store.get(ACTIVE_EXAM_KEY);
+    const activeKey = ACTIVE_EXAM_KEY;
+    const request = store.get(activeKey);
     let validationError = null;
 
     request.onsuccess = () => {
@@ -681,7 +742,7 @@ export async function completeActiveExam(examId, result) {
         userId: request.result.userId,
         pendingSync: result.mode === "full" && result.finishReason !== "cancelled" && Number.isSafeInteger(request.result.userId)
       });
-      store.delete(ACTIVE_EXAM_KEY);
+      store.delete(activeKey);
     };
     request.onerror = () => reject(request.error || new Error("Could not load the active exam."));
     transaction.oncomplete = () => resolve();
@@ -690,10 +751,11 @@ export async function completeActiveExam(examId, result) {
   });
 }
 
-export async function getExamResult(examId) {
+export async function getExamResult(examId, { guest = false } = {}) {
   if (typeof examId !== "string" || examId === "") {
     return null;
   }
+  if (guest) return guestResult?.id === examId ? guestResult : null;
   const record = await readRecord(`result:${examId}`);
   if (record === null) {
     return null;

@@ -55,6 +55,7 @@ async function setup({ mode = "full", expiresAt = Date.now() + 120000, fail = fa
   const context = vm.createContext({ window, document, navigator: { onLine: online }, clearInterval() {}, localStorage: { getItem: () => null, removeItem() {} }, console });
   const mocks = {
     "../questionCache.js": {
+      clearGuestDemo() {},
       getActiveExam: async () => exam,
       completeActiveExam: async (_id, result) => {
         if (fail) throw vm.runInContext('new Error("Storage failed")', context);
