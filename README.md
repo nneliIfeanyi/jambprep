@@ -425,9 +425,8 @@ browser profiles (or a separate browser) to test both accounts at once.
 Enrollment is immediate without admin approval. Registration also accepts
 student `?ref=CODE` links and validates them server-side. Referred students pay
 the promotional amount; all others pay the base amount. The database ledger
-records a 20% commission on the amount actually paid for a referred student's
-first confirmed subscription payment only (₦580 on a ₦2,900 promo purchase); later payments
-do not earn another referral commission. The agent dashboard shows sign-ups,
+records a fixed ₦700 commission for a referred student's first confirmed
+subscription payment at the ₦2,900 promo price; later payments do not earn another referral commission. The agent dashboard shows sign-ups,
 confirmed sales, and commission totals. It is a ledger/report only—commission
 approval and actual payouts are not automated in this phase.
 Use Paystack test credentials and a publicly reachable HTTPS callback/webhook

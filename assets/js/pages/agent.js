@@ -60,7 +60,7 @@ export async function mountAgentDashboard(root, navigate, initialTab = "dashboar
         <div class="card-body p-4 p-md-5">
           <p class="eyebrow">Sales agent</p>
           <h1 class="h2 fw-bold" id="agent-dashboard-title">${escapeHtml(agent.name)}'s referral dashboard</h1>
-          <p class="text-secondary">Share your personal link. The 20% commission applies to each referred student's first confirmed payment only.</p>
+          <p class="text-secondary">Share your personal link. Earn ₦700 when a referred student makes their first confirmed subscription payment at the ₦2,900 referral price.</p>
           <div class="row g-3 mt-3">
             <div class="col-sm-6 col-lg-4"><div class="border rounded-3 p-3 h-100"><div class="small text-secondary">Sign-ups</div><div class="h4 mb-0">${Number(summary.signups).toLocaleString()}</div></div></div>
             <div class="col-sm-6 col-lg-4"><div class="border rounded-3 p-3 h-100"><div class="small text-secondary">First payments</div><div class="h4 mb-0">${Number(summary.paidReferrals).toLocaleString()}</div></div></div>
