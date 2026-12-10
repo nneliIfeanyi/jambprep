@@ -1,11 +1,13 @@
 {
   "private": true,
   "scripts": {
+    "build:bootstrap": "node tools/build-bootstrap.mjs",
     "build:choices": "node tools/build-choices.mjs",
     "build:dompurify": "node tools/build-dompurify.mjs",
     "build:pptx": "node tools/build-pptx.mjs"
   },
   "dependencies": {
+    "bootstrap": "5.3.3",
     "choices.js": "11.1.0",
     "dompurify": "3.5.0",
     "pptxgenjs": "4.0.1"

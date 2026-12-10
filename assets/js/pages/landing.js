@@ -6,22 +6,23 @@ export function renderLanding(authNavigation) {
     <section class="hero container">
       <div class="row align-items-center g-4 g-lg-5">
         <div class="col-lg-7">
-          <h1 class="display-3 fw-bold">Prepare for UTME<br><span>with confidence.</span></h1>
-          <p class="lead text-secondary mt-3">
-            Study your syllabus, practise questions, and take timed mocks—all in one place.
-          </p>
-          <div class="d-flex flex-wrap align-items-center gap-3 mt-4" id="landing-account-actions">${accountActions}</div>
+            <h1 class="display-3 fw-bold">Prepare For UTME<br><span>With Confidence.</span></h1>
+            <p class="lead text-secondary mt-3">
+              Study your syllabus, practise questions, and take timed mocks—all in one place.
+            </p>
+            <div class="d-none d-lg-flex flex-wrap align-items-center gap-3 mt-4" id="landing-account-actions">${accountActions}</div>
         </div>
         <div class="col-lg-5">
-          <div class="hero-study-visual">
-            <img class="hero-study-image" src="./assets/images/landing-study.jpg"
-              alt="Two students studying together with an online practice quiz"
-              width="1536" height="1024" fetchpriority="high" decoding="async">
-            <div class="hero-study-caption">
-              <span class="hero-study-caption-icon">${icon("book-open")}</span>
-              <span><strong>Study with confidence</strong><span>Choose four subjects · Up to 180 questions · 2 hours</span></span>
+            <div class="hero-study-visual">
+              <img class="hero-study-image" src="./assets/images/landing-study.jpg"
+                alt="Two students studying together with an online practice quiz"
+                width="156" height="1024" fetchpriority="high" decoding="async">
+                <div class="hero-study-caption">
+                  <span class="hero-study-caption-icon">${icon("book-open")}</span>
+                  <span><strong>Study with confidence</strong><span>Choose four subjects · Up to 180 questions · 2 hours</span></span>
+                </div>
             </div>
-          </div>
+            <div class="d-lg-none d-flex flex-wrap align-items-center gap-3 mt-4" id="landing-account-actions">${accountActions}</div>
         </div>
       </div>
     </section>
@@ -31,7 +32,6 @@ export function renderLanding(authNavigation) {
         <div class="col-lg-8">
           <p class="eyebrow">A clear path to preparation</p>
           <h2 class="h1 fw-bold">Learn. Practise. Take your mock.</h2>
-          <p class="text-secondary">Build your understanding topic by topic, then put your preparation to the test.</p>
         </div>
       </div>
       <div class="row g-3">

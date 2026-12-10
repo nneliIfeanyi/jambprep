@@ -107,6 +107,7 @@ function updateHeaderNavigation() {
   if (menuTrigger) menuTrigger.hidden = !(auth.authenticated && auth.role === "student");
   const notificationTrigger = document.querySelector("#app-notification-trigger");
   if (notificationTrigger) notificationTrigger.hidden = !auth.authenticated;
+  const route = window.location.hash.slice(1).split("?")[0];
   const landingActions = document.querySelector("#landing-account-actions");
   if (landingActions) {
     landingActions.innerHTML = renderLandingActions(auth);
@@ -116,15 +117,18 @@ function updateHeaderNavigation() {
     return;
   }
   if (!auth.authenticated) {
-    const route = window.location.hash.slice(1).split("?")[0];
     if (route.startsWith("/") && route !== "/") {
       navigation.innerHTML = "";
       return;
     }
     navigation.innerHTML = `
       <a class="btn btn-link nav-link" href="#/login">${icon("log-in")} Sign in</a>
-      <a class="btn btn-primary btn-sm" href="#/register">${icon("user-plus")} Create account</a>
     `;
+    return;
+  }
+
+  if (route === "/agent") {
+    navigation.innerHTML = "";
     return;
   }
 
@@ -341,6 +345,7 @@ function renderShell(route) {
     "/payment/return": "Payment"
   };
   const pageLabel = pageLabels[route] || "Home";
+  const headerBrandLabel = route === "/" ? "GoodScores Prep" : pageLabel;
   updateSearchMetadata(route, pageLabel);
   const studentShell = ["/dashboard", "/account", "/practice", "/mock", "/mock/prepare", "/mock/demo", "/mock/results", "/saved/slides", "/saved/audio", "/saved/questions", "/credits/activity", "/credits/purchase"].includes(route);
   const currentSection = route === "/dashboard" ? "Home"
@@ -358,7 +363,7 @@ function renderShell(route) {
         <div class="container">
           <a class="brand navbar-brand" href="#/" aria-label="UTME GoodScores home">
             <img class="header-app-icon" src="./assets/icons/app.svg" alt="" width="32" height="32">
-            <span>${pageLabel}</span>
+            <span>${headerBrandLabel}</span>
           </a>
           <nav class="ms-auto d-flex align-items-center gap-2" id="header-auth-navigation" aria-label="Main navigation">
           </nav>

@@ -123,7 +123,7 @@ export async function mountAgentDashboard(root, navigate, initialTab = "dashboar
           <p class="small text-secondary mt-2 mb-0">Referral code: <code>${escapeHtml(agent.referralCode)}</code></p>
         </div></section>
       </div>
-      <button class="btn btn-outline-secondary mt-3" id="agent-logout" type="button">${icon("log-out")} Sign out</button>
+      <button class="btn btn-outline-danger mt-3" id="agent-logout" type="button">${icon("log-out")} Sign out</button>
     `;
     loading.hidden = true;
     content.hidden = false;

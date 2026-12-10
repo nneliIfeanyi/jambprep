@@ -229,7 +229,7 @@ export async function mountAccount(root, navigate, initialTab = null) {
             </div>
           </section>
       </div>
-      <button class="btn btn-outline-secondary w-100 mt-3" id="logout" type="button">${icon("log-out")} Sign out</button>
+      <button class="btn btn-outline-danger w-100 mt-3" id="logout" type="button">${icon("log-out")} Sign out</button>
     `;
     loading.hidden = true;
     content.hidden = false;

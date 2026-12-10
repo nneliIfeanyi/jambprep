@@ -202,6 +202,7 @@ the dashboard.
 PowerPoint export uses a local PptxGenJS bundle. After installing dependencies
 with `npm install`, rebuild it with `npm run build:pptx`. It does not need an
 AI call or additional credits.
+The locally bundled Bootstrap CSS can be rebuilt with `npm run build:bootstrap`.
 The locally bundled Choices.js dropdown assets can be rebuilt with
 `npm run build:choices`.
 

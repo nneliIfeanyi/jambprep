@@ -749,15 +749,13 @@ a {
   position: relative;
   overflow: hidden;
   aspect-ratio: 1.35 / 1;
-  border: 1px solid rgba(198, 243, 106, .18);
-  border-radius: 1.5rem;
+  border-radius: 1rem;
   background: #19372c;
-  box-shadow: 0 1.5rem 3.5rem rgba(0, 0, 0, .2);
 }
 
 .hero-study-visual::after {
   position: absolute;
-  inset: 45% 0 0;
+  inset: 25% 0 0;
   background: linear-gradient(transparent, rgba(10, 28, 21, .72));
   content: "";
   pointer-events: none;
