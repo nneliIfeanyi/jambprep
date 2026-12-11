@@ -32,26 +32,29 @@
   </main>
 
   <div id="admin-app" class="app-shell" hidden>
-    <aside class="sidebar">
-      <a class="brand sidebar-brand" href="#overview">
-        <span class="brand-mark">G</span>
-        <span>UTME GoodScores <strong>Admin</strong></span>
-      </a>
+    <aside class="sidebar" id="admin-sidebar">
+      <div class="sidebar-header">
+        <a class="brand sidebar-brand" href="#overview" aria-label="UTME GoodScores Admin">
+          <span class="brand-mark">G</span>
+          <span class="sidebar-brand-text">UTME GoodScores <strong>Admin</strong></span>
+        </a>
+        <button class="icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-controls="admin-sidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"><span aria-hidden="true">‹</span></button>
+      </div>
       <p class="nav-caption">WORKSPACE</p>
       <nav class="main-nav" aria-label="Admin navigation">
-        <button class="nav-link active" data-view="overview"><span class="nav-icon">⌂</span>Overview</button>
-        <button class="nav-link" data-view="question-bank"><span class="nav-icon">▦</span>Question bank</button>
-        <button class="nav-link" data-view="question-reports"><span class="nav-icon">⚑</span>Question reports</button>
-        <button class="nav-link" data-view="syllabus"><span class="nav-icon">▤</span>Syllabus review</button>
-        <button class="nav-link" data-view="users"><span class="nav-icon">♙</span>Platform users</button>
-        <button class="nav-link" data-view="revenue"><span class="nav-icon">▥</span>Revenue &amp; agents</button>
-        <button class="nav-link" data-view="payouts"><span class="nav-icon">↗</span>Payout requests</button>
-        <button class="nav-link" data-view="notifications"><span class="nav-icon">✉</span>Notifications</button>
-        <button class="nav-link" data-view="app-notifications"><span class="nav-icon">✉</span>App messages</button>
+        <button class="nav-link active" data-view="overview"><span class="nav-icon" aria-hidden="true">⌂</span><span>Overview</span></button>
+        <button class="nav-link" data-view="question-bank"><span class="nav-icon" aria-hidden="true">▦</span><span>Question bank</span></button>
+        <button class="nav-link" data-view="question-reports"><span class="nav-icon" aria-hidden="true">⚑</span><span>Question reports</span></button>
+        <button class="nav-link" data-view="syllabus"><span class="nav-icon" aria-hidden="true">▤</span><span>Syllabus review</span></button>
+        <button class="nav-link" data-view="users"><span class="nav-icon" aria-hidden="true">♙</span><span>Platform users</span></button>
+        <button class="nav-link" data-view="revenue"><span class="nav-icon" aria-hidden="true">▥</span><span>Revenue &amp; agents</span></button>
+        <button class="nav-link" data-view="payouts"><span class="nav-icon" aria-hidden="true">↗</span><span>Payout requests</span></button>
+        <button class="nav-link" data-view="notifications"><span class="nav-icon" aria-hidden="true">✉</span><span>Notifications</span></button>
+        <button class="nav-link" data-view="app-notifications"><span class="nav-icon" aria-hidden="true">✉</span><span>App messages</span></button>
       </nav>
       <div class="sidebar-bottom">
         <div class="security-note"><span class="security-dot"></span><span>Privileged session<br><small>Protected and audited</small></span></div>
-        <button id="logout-button" class="nav-link logout-link"><span class="nav-icon">↪</span>Sign out</button>
+        <button id="logout-button" class="nav-link logout-link"><span class="nav-icon" aria-hidden="true">↪</span><span>Sign out</span></button>
       </div>
     </aside>
 

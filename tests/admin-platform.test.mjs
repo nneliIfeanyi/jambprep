@@ -72,6 +72,36 @@ test("mobile admin bottom navigation scrolls through every section", () => {
   assert.match(mobileRules, /safe-area-inset-bottom/);
 });
 
+test("admin sidebar toggle switches compact state and accessible label", () => {
+  const start = adminSource.indexOf('const sidebarToggle = document.querySelector("#sidebar-toggle")');
+  const end = adminSource.indexOf('document.querySelector(".main-nav").addEventListener', start);
+  const attributes = {};
+  const icon = {};
+  const button = {
+    addEventListener(type, handler) { this.handler = handler; },
+    setAttribute(name, value) { attributes[name] = value; },
+    querySelector() { return icon; }
+  };
+  let collapsed = false;
+  const context = {
+    document: { querySelector: () => button },
+    adminApp: { classList: { toggle: name => {
+      assert.equal(name, "sidebar-collapsed");
+      collapsed = !collapsed;
+      return collapsed;
+    } } }
+  };
+  vm.runInNewContext(adminSource.slice(start, end), context);
+  button.handler();
+  assert.equal(attributes["aria-expanded"], "false");
+  assert.equal(attributes["aria-label"], "Expand sidebar");
+  assert.equal(icon.textContent, "›");
+  button.handler();
+  assert.equal(attributes["aria-expanded"], "true");
+  assert.equal(attributes["aria-label"], "Collapse sidebar");
+  assert.equal(icon.textContent, "‹");
+});
+
 test("question archive rows fetch pending pages and advance only the selected subject and year", () => {
   assert.match(adminSource, /archive\.status === "pending" \? "Fetch" : "Fetch next"/);
   assert.match(adminSource, /data-archive-fetch="\$\{escapeHtml\(archive\.subjectSlug\)\}"/);

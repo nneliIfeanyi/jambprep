@@ -290,6 +290,16 @@ document.querySelector("#logout-button").addEventListener("click", async () => {
   showLogin();
 });
 
+const sidebarToggle = document.querySelector("#sidebar-toggle");
+sidebarToggle.addEventListener("click", () => {
+  const collapsed = adminApp.classList.toggle("sidebar-collapsed");
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
+  sidebarToggle.setAttribute("aria-label", label);
+  sidebarToggle.title = label;
+  sidebarToggle.querySelector("span").textContent = collapsed ? "›" : "‹";
+});
+
 document.querySelector(".main-nav").addEventListener("click", async event => {
   const button = event.target.closest("[data-view]");
   if (!button) return;
