@@ -1041,12 +1041,13 @@ async function renderQuestionBank() {
       <p class="question-sync-progress" role="status" aria-live="polite">${questionBankSyncRunning ? "Import is running. Progress is saved after every provider page; a closed tab can be resumed later." : "Failed archives can be retried from their last saved page. Repeated pages do not create duplicate provider records."}</p>
     </section>
     <section class="panel question-bank-controls">
-      <div class="panel-heading"><div><h2>Server image cache</h2><p>Download question and explanation images to private API storage. Uncached images require active Sdash access.</p></div></div>
+      <div class="panel-heading"><div><h2>Server image cache</h2><p>Counts cover image references in imported questions, including explanation images. Missing images may no longer be available from Sdash.</p></div></div>
       <div class="inline-actions">
         <button class="button primary" data-question-assets-cache ${questionAssetCacheRunning ? "disabled" : ""}>${questionAssetCacheRunning ? "Caching images…" : "Cache all question images"}</button>
         <button class="button danger" data-question-assets-pause ${questionAssetCacheRunning ? "" : "disabled"}>Pause after current image</button>
       </div>
       <p class="question-assets-progress" role="status" aria-live="polite">${escapeHtml(questionAssetCacheProgress)}</p>
+      <div data-question-assets-details></div>
     </section>
     <section class="panel question-bank-archives">
       <div class="panel-heading"><div><h2>Subject/year archive status</h2><p>Complete means provider pagination ended and the imported unique count reconciled.</p></div></div>
@@ -1059,20 +1060,25 @@ async function renderQuestionBank() {
         </select>
         <button class="button secondary small" data-archive-filter>Apply filters</button>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>Subject</th><th>Year</th><th>Status</th><th>Imported / provider</th><th>Pages</th><th>Last sync / error</th><th></th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>Subject</th><th>Year</th><th>Status</th><th>Imported / provider</th><th>Pages</th><th>Images: total / saved / missing</th><th>Last failed</th><th>Last sync / error</th><th>Actions</th></tr></thead><tbody>
         ${data.archives.length ? data.archives.map(archive => `<tr>
           <td><strong>${escapeHtml(archive.subjectName)}</strong><small>${escapeHtml(archive.subjectSlug)}</small></td>
           <td>${Number(archive.year)}</td>
           <td><span class="status ${escapeHtml(archive.status)}">${escapeHtml(archive.status)}</span></td>
           <td>${formatNumber(archive.importedCount)} / ${archive.providerTotal === null ? "—" : formatNumber(archive.providerTotal)}</td>
           <td>${formatNumber(archive.pagesFetched)} · next ${formatNumber(archive.nextPage)}</td>
+          <td>${formatNumber(archive.images.total)} / ${formatNumber(archive.images.cached)} / ${formatNumber(archive.images.missing)}</td>
+          <td>${formatNumber(archive.images.failed)}</td>
           <td>${archive.lastError ? `<small class="question-error">${escapeHtml(archive.lastError)}</small>` : escapeHtml(archive.lastSyncedAt ? formatWAT(archive.lastSyncedAt) : "Not started")}</td>
-          <td>${archive.status === "failed"
+          <td><div class="table-actions">${archive.status === "failed"
             ? `<button class="button secondary small" data-archive-retry="${escapeHtml(archive.subjectSlug)}" data-archive-year="${Number(archive.year)}">Retry</button>`
             : ["pending", "running"].includes(archive.status)
               ? `<button class="button secondary small" data-archive-fetch="${escapeHtml(archive.subjectSlug)}" data-archive-year="${Number(archive.year)}">${archive.status === "pending" ? "Fetch" : "Fetch next"}</button>`
-              : ""}</td>
-        </tr>`).join("") : '<tr><td class="table-empty" colspan="7">No archive partitions found. Discover the SdashAPI catalog to begin.</td></tr>'}
+              : ""}
+            <button class="button secondary small" data-assets-fetch="${escapeHtml(archive.subjectSlug)}" data-assets-year="${Number(archive.year)}" ${questionAssetCacheRunning || !archive.images.missing ? "disabled" : ""}>Fetch missing images</button>
+            ${archive.images.failed ? `<button class="button secondary small" data-assets-failures="${escapeHtml(archive.subjectSlug)}" data-assets-year="${Number(archive.year)}">View failures</button>` : ""}
+          </div></td>
+        </tr>`).join("") : '<tr><td class="table-empty" colspan="9">No archive partitions found. Discover the SdashAPI catalog to begin.</td></tr>'}
       </tbody></table></div>
       <div class="pagination"><span>Showing ${formatNumber(start)}–${formatNumber(end)} of ${formatNumber(data.total)}</span><div class="pagination-buttons">
         <button class="button secondary small" data-archive-page="${Math.max(1, data.page - 1)}" ${data.page <= 1 ? "disabled" : ""}>Previous</button>
@@ -1126,6 +1132,12 @@ async function renderQuestionBank() {
   viewRoot.querySelectorAll("[data-archive-retry]").forEach(button => button.addEventListener("click", () => retryQuestionArchive(button.dataset.archiveRetry, Number(button.dataset.archiveYear))));
   viewRoot.querySelectorAll("[data-archive-fetch]").forEach(button => button.addEventListener("click", () => {
     fetchQuestionArchive(button, button.dataset.archiveFetch, Number(button.dataset.archiveYear));
+  }));
+  viewRoot.querySelectorAll("[data-assets-fetch]").forEach(button => button.addEventListener("click", () => {
+    runQuestionAssetCache({ subjectSlug: button.dataset.assetsFetch, year: Number(button.dataset.assetsYear) });
+  }));
+  viewRoot.querySelectorAll("[data-assets-failures]").forEach(button => button.addEventListener("click", () => {
+    showQuestionAssetFailures(button.dataset.assetsFailures, Number(button.dataset.assetsYear));
   }));
   const subjectSelect = viewRoot.querySelector("[data-question-subject]");
   const yearSelect = viewRoot.querySelector("[data-question-year]");
@@ -1271,20 +1283,48 @@ function updateQuestionAssetCacheButtons() {
     cacheButton.textContent = questionAssetCacheRunning ? "Caching images…" : "Cache all question images";
   }
   if (pauseButton) pauseButton.disabled = !questionAssetCacheRunning;
+  viewRoot.querySelectorAll("[data-assets-fetch], [data-assets-retry-failures]").forEach(button => {
+    button.disabled = questionAssetCacheRunning;
+  });
 }
 
-async function runQuestionAssetCache() {
+async function showQuestionAssetFailures(subjectSlug, year) {
+  const details = viewRoot.querySelector("[data-question-assets-details]");
+  if (!details) return;
+  details.textContent = "Loading image failures…";
+  try {
+    const params = new URLSearchParams({ subject: subjectSlug, year: String(year) });
+    const summary = await request(`/api/admin/question-bank/assets?${params}`);
+    if (!details.isConnected) return;
+    details.innerHTML = `<h3>Image failures: ${escapeHtml(subjectSlug)} · ${Number(year)}</h3>
+      ${summary.failures.length ? `<div class="table-wrap"><table><thead><tr><th>Question</th><th>Image</th><th>Last failure</th><th>Error</th></tr></thead><tbody>
+        ${summary.failures.map(item => `<tr><td>#${Number(item.questionId)}</td><td>${item.field === "image" ? "Question" : "Explanation"}</td><td>${escapeHtml(formatWAT(item.failedAt))}</td><td>${escapeHtml(item.message)}</td></tr>`).join("")}
+      </tbody></table></div>
+      <button class="button secondary small" data-assets-retry-failures ${questionAssetCacheRunning ? "disabled" : ""}>Retry failed images</button>`
+      : "<p>No current image failures. Refresh the archive list for updated counts.</p>"}`;
+    const retry = details.querySelector("[data-assets-retry-failures]");
+    if (retry) retry.addEventListener("click", () => runQuestionAssetCache({ subjectSlug, year }, true));
+    details.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    if (details.isConnected) details.textContent = `Could not load failures: ${error instanceof Error ? error.message : "Request failed."}`;
+  }
+}
+
+async function runQuestionAssetCache(target = null, failedOnly = false) {
   if (questionAssetCacheRunning) return;
   questionAssetCacheRunning = true;
   questionAssetCachePaused = false;
   updateQuestionAssetCacheButtons();
   try {
-    const { totalAssets } = await request("/api/admin/question-bank/assets");
+    const params = target ? `?${new URLSearchParams({ subject: target.subjectSlug, year: String(target.year) })}` : "";
+    const summary = await request(`/api/admin/question-bank/assets${params}`);
+    const totalAssets = target ? (failedOnly ? summary.failed : summary.missing) : summary.totalAssets;
+    const label = target ? `${target.subjectSlug} · ${target.year}` : "all subjects and years";
     if (totalAssets === 0) {
-      setQuestionAssetCacheProgress("No question or explanation images were found.");
+      setQuestionAssetCacheProgress(`No ${failedOnly ? "failed" : "missing"} images found for ${label}.`);
       return;
     }
-    if (!window.confirm(`Cache up to ${formatNumber(totalAssets)} question and explanation images on this server? This requires working Sdash access for images not already cached.`)) {
+    if (!window.confirm(`Cache up to ${formatNumber(totalAssets)} ${failedOnly ? "failed" : "question and explanation"} images for ${label}? This requires working Sdash access and may use provider quota.`)) {
       setQuestionAssetCacheProgress("Image caching was not started.");
       return;
     }
@@ -1296,11 +1336,11 @@ async function runQuestionAssetCache() {
     let alreadyCached = 0;
     let failed = 0;
     let consecutiveFailures = 0;
-    setQuestionAssetCacheProgress(`Starting image cache · 0 of ${formatNumber(totalAssets)} processed.`);
+    setQuestionAssetCacheProgress(`Starting image cache for ${label} · ${formatNumber(totalAssets)} ${target ? (failedOnly ? "failed" : "missing") : "total"} images.`);
     while (!questionAssetCachePaused) {
       const result = await request("/api/admin/question-bank/assets/cache-step", {
         method: "POST",
-        body: { afterId, afterField }
+        body: { afterId, afterField, ...(target || {}), failedOnly }
       });
       afterId = result.afterId;
       afterField = result.afterField;
@@ -1311,32 +1351,32 @@ async function runQuestionAssetCache() {
       consecutiveFailures = result.failures.length ? consecutiveFailures + 1 : 0;
 
       if (result.complete) {
-        setQuestionAssetCacheProgress(`Finished · ${formatNumber(cached)} downloaded, ${formatNumber(alreadyCached)} already cached, ${formatNumber(failed)} failed (${formatNumber(processed)} of ${formatNumber(totalAssets)} processed).`);
+        setQuestionAssetCacheProgress(`Finished ${label} · ${formatNumber(cached)} downloaded, ${formatNumber(alreadyCached)} already cached, ${formatNumber(failed)} failed (${formatNumber(processed)} image references checked).`);
         showNotice(`Image cache finished: ${formatNumber(cached)} downloaded, ${formatNumber(failed)} failed.`);
         break;
       }
       if (consecutiveFailures >= 3) {
-        setQuestionAssetCacheProgress(`Paused after 3 consecutive image failures · ${formatNumber(processed)} of ${formatNumber(totalAssets)} processed. Check Sdash access and storage, then click Cache all again; saved images will be skipped.`);
+        setQuestionAssetCacheProgress(`Paused ${label} after 3 consecutive image failures · ${formatNumber(processed)} image references checked. Check Sdash access and storage; saved images will be skipped on retry.`);
         showNotice("Image caching paused after repeated failures.", "warning");
         break;
       }
       if (processed % 10 === 0 || result.failures.length) {
         const latestFailure = result.failures[0];
         setQuestionAssetCacheProgress(latestFailure
-          ? `Processed ${formatNumber(processed)} of ${formatNumber(totalAssets)} · ${formatNumber(cached)} downloaded, ${formatNumber(alreadyCached)} already cached, ${formatNumber(failed)} failed. Latest failure: question ${Number(latestFailure.questionId)} (${latestFailure.field}).`
-          : `Processed ${formatNumber(processed)} of ${formatNumber(totalAssets)} · ${formatNumber(cached)} downloaded, ${formatNumber(alreadyCached)} already cached, ${formatNumber(failed)} failed.`);
+          ? `${label}: ${formatNumber(processed)} checked · ${formatNumber(cached)} downloaded, ${formatNumber(alreadyCached)} already cached, ${formatNumber(failed)} failed. Latest failure: question ${Number(latestFailure.questionId)} (${latestFailure.field}).`
+          : `${label}: ${formatNumber(processed)} checked · ${formatNumber(cached)} downloaded, ${formatNumber(alreadyCached)} already cached, ${formatNumber(failed)} failed.`);
       }
       await new Promise(resolve => window.setTimeout(resolve, 100));
     }
     if (questionAssetCachePaused) {
-      setQuestionAssetCacheProgress(`Paused · ${formatNumber(processed)} of ${formatNumber(totalAssets)} processed. Click Cache all again to retry; saved images will be skipped.`);
+      setQuestionAssetCacheProgress(`Paused ${label} · ${formatNumber(processed)} image references checked. Saved images will be skipped on retry.`);
     }
   } catch (error) {
     setQuestionAssetCacheProgress(`Stopped: ${error instanceof Error ? error.message : "The image cache request failed."}`);
   } finally {
     questionAssetCacheRunning = false;
     questionAssetCachePaused = false;
-    updateQuestionAssetCacheButtons();
+    if (activeView === "question-bank") await renderView("question-bank");
   }
 }
 

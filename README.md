@@ -564,6 +564,13 @@ idempotent and reports completion only after pagination is exhausted. Admin
 edits and deletions are retained across re-imports.
 Apply `goodscores-prep-api/migrations/015_question_reports.sql` after migration
 013 before deploying question reporting.
+Apply `goodscores-prep-api/admin/migrations/003_question_asset_failures.sql`
+after the earlier admin migrations before deploying the updated question-bank
+admin interface. Subject/year rows show imported image references, saved files,
+missing files and recorded admin-fetch failures. Fetch missing images per row,
+or view and retry failed images. Keep the admin page open while fetching;
+existing server files are skipped. Missing does not mean the provider still
+has the image, and failures from before this feature are not recorded.
 
 Students select a year and prepare their four subjects. The API serves locally
 stored questions when enough are available; otherwise it fetches provider pages

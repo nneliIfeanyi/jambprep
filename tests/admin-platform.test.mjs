@@ -79,3 +79,35 @@ test("question archive rows fetch pending pages and advance only the selected su
   assert.match(adminSource, /archive\.status === "failed"[\s\S]*data-archive-retry/);
   assert.match(adminSource, /\["pending", "running"\]\.includes\(archive\.status\)/);
 });
+
+test("targeted image cache sends the selected archive and retries only failures", async () => {
+  const start = adminSource.indexOf("function setQuestionAssetCacheProgress(");
+  const end = adminSource.indexOf("async function retryQuestionArchive(", start);
+  const calls = [];
+  const notices = [];
+  const context = {
+    URLSearchParams,
+    questionAssetCacheRunning: false,
+    questionAssetCachePaused: false,
+    questionAssetCacheProgress: "",
+    activeView: "question-bank",
+    viewRoot: { querySelector: () => null, querySelectorAll: () => [] },
+    window: { confirm: () => true, setTimeout: fn => fn() },
+    formatNumber: value => String(value),
+    showNotice: message => notices.push(message),
+    renderView: async () => {},
+    request: async (url, options) => {
+      calls.push({ url, body: options?.body });
+      if (!options) return { missing: 2, failed: 1 };
+      return { afterId: 7, afterField: 1, processed: 1, cached: 1, alreadyCached: 0, failures: [], complete: true };
+    }
+  };
+  vm.runInNewContext(`${adminSource.slice(start, end)}\nthis.runCache = runQuestionAssetCache;`, context);
+  await context.runCache({ subjectSlug: "biology", year: 2024 }, true);
+  assert.equal(calls[0].url, "/api/admin/question-bank/assets?subject=biology&year=2024");
+  assert.equal(JSON.stringify(calls[1].body), JSON.stringify({
+    afterId: 0, afterField: -1, subjectSlug: "biology", year: 2024, failedOnly: true
+  }));
+  assert.match(context.questionAssetCacheProgress, /biology · 2024.*1 downloaded/);
+  assert.match(notices[0], /1 downloaded, 0 failed/);
+});
